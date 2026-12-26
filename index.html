@@ -3336,7 +3336,7 @@ function rankRangeText(f) {
 function activeFilterCount() {
   const f = state.filters;
   let n = 0;
-  n++;
+  if (f.rankMin !== 1 || Number(f.rankMax) !== RANK_SLIDER_MAX) n++;
   if (!isFullYearRange(f)) n++;
   if (f.minCntPct > 0) n++;
   if (f.hideCompilation) n++;
