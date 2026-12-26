@@ -2298,29 +2298,33 @@ body[data-theme="light"] .matrix-table td.score-green .mx-score { color: var(--s
    v4.6.7 — elegant history trend chart entrance
    line drawn left → right, soft area fades in, dots pop on arrival
    ============================================================ */
-.trend-item:not(.trend-loading) .trend-head b {
-  display: inline-block;
-  animation: trendValueIn .5s cubic-bezier(.16, 1, .3, 1) both;
-}
-.trend-base { opacity: 0; animation: trendBaseIn .4s ease-out both; }
-.trend-area { opacity: 0; animation: trendAreaIn .8s ease-out .16s both; }
+.trend-item:not(.trend-loading) .trend-head b { display: inline-block; }
 .trend-line {
   fill: none;
   stroke-width: 1.9;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.trend-point .trend-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* entrance animations only when the overview itself is entering (new subject / first load / tab return),
+   never when the same overview is merely re-rendered by mark-watched etc. */
+.trend-anim .trend-item:not(.trend-loading) .trend-head b { animation: trendValueIn .5s cubic-bezier(.16, 1, .3, 1) both; }
+.trend-anim .trend-base { opacity: 0; animation: trendBaseIn .4s ease-out both; }
+.trend-anim .trend-area { opacity: 0; animation: trendAreaIn .8s ease-out .16s both; }
+.trend-anim .trend-line {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   animation: trendLineDraw .72s cubic-bezier(.22, .61, .36, 1) .06s both;
 }
-.trend-point .trend-dot {
+.trend-anim .trend-point .trend-dot {
   opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
   animation: trendDotIn .32s cubic-bezier(.16, 1, .3, 1) both;
   animation-delay: var(--d, .12s);
 }
-.trend-item:not(.trend-loading) .trend-range { animation: trendFadeIn .5s ease-out .28s both; }
+.trend-anim .trend-item:not(.trend-loading) .trend-range { animation: trendFadeIn .5s ease-out .28s both; }
 @keyframes trendValueIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes trendBaseIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes trendAreaIn { from { opacity: 0; } to { opacity: 1; } }
@@ -4353,6 +4357,9 @@ function renderInspector() {
   const meta = metaOf(sid) || {};
   const brief = briefOf(sid) || {};
   const rec = state.detailCache.get(sid);
+  // Decide before building the overview HTML: only a genuine overview entrance may animate.
+  const overviewEntering = motionOK && state.detailTab === 'overview' && rec && rec.data && !rec.error
+    && (`${sid}|overview|ok` !== lastOverviewAnimKey);
   const detail = rec && rec.data ? rec.data : null;
   const anime = detail ? (detail.anime || {}) : {};
   const title = meta.title || anime.title || brief.title || '未命名作品';
@@ -4405,7 +4412,7 @@ function renderInspector() {
     }
     body = `<div class="insp-section"><h3>数据概览</h3>${pStats}</div>
       ${radar ? `<div class="insp-section"><h3>六维面板</h3>${radar}</div>` : ''}
-      <div class="insp-section"><h3>历史趋势</h3><div id="detail-trend" class="trend-grid">${buildTrendLoading()}</div></div>
+      <div class="insp-section"><h3>历史趋势</h3><div id="detail-trend" class="trend-grid${overviewEntering ? ' trend-anim' : ''}">${buildTrendLoading()}</div></div>
       <div class="insp-section"><h3>标签</h3>${tags ? `<div class="tag-cloud">${tags}</div>` : '<div class="small-note">暂无标签</div>'}</div>
       ${summaryHtml}`;
   } else if (state.detailTab === 'staff') {
