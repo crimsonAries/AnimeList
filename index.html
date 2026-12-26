@@ -2343,6 +2343,35 @@ body[data-theme="light"] .matrix-table td.score-green .mx-score { color: var(--s
 @keyframes dayColIn { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes planCardIn { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes stageFade { from { opacity: .35; } to { opacity: 1; } }
+
+/* ============================================================
+   v4.6.9 — category badges match the watched badge style
+   (transparent fill, currentColor outline, same size/radius,
+   and colour follows the work title in normal / watched / hover states)
+   ============================================================ */
+.rank-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 0 5px 0 5px !important;
+  background: transparent;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: .82;
+  transition: color .18s ease, opacity .18s ease;
+}
+.rank-row .rank-badge { color: var(--text); }
+.rank-row.watched .rank-badge { color: var(--muted); }
+.rank-row:hover .rank-badge { color: var(--v-hover-text); opacity: .95; }
+body[data-theme="light"] .rank-row .rank-badge { color: var(--text); }
+body[data-theme="light"] .rank-row.watched .rank-badge { color: var(--muted); }
+body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text); }
 </style>
 </head>
 <body>
