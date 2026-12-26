@@ -3307,21 +3307,22 @@ function buildFilteredGroups(view) {
     const label = g.label;
     const future = !!g.future;
     const items = [];
+    let ordered;
     if (compactOrder) {
-      let ordered;
       if (view === 'rank') ordered = future ? (g.items || []) : sortByGrade(g.items || []);
       else ordered = sortRatingUnrankedLast(g.items || []);
-      // 列表名次始终取完整排序中的原始位置：隐藏部分作品（已看筛选、搜索、分类等）后不重新编号
-      ordered.forEach((item, idx) => {
-        const pos = idx + 1;
-        if (matchesFilters(item, year, pos, future, false)) items.push({ item, pos });
-      });
     } else {
-      (g.items || []).forEach((item, idx) => {
-        const pos = idx + 1;
-        if (matchesFilters(item, year, pos, future)) items.push({ item, pos });
-      });
+      ordered = g.items || [];
     }
+    // 显示名次 pos 始终取完整排序中的原始位置；名次范围筛选使用其他筛选后重新排出的序号 visibleIdx
+    let visibleIdx = 0;
+    ordered.forEach((item, idx) => {
+      const pos = idx + 1;
+      if (!matchesFilters(item, year, pos, future, true)) return;
+      visibleIdx++;
+      if (visibleIdx < state.filters.rankMin || visibleIdx > state.filters.rankMax) return;
+      items.push({ item, pos });
+    });
     if (items.length > 0) out.push({ year, label, key: `${view}|${year}|${label}`, items });
   }
   return out;
