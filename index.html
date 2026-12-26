@@ -2331,6 +2331,18 @@ body[data-theme="light"] .matrix-table td.score-green .mx-score { color: var(--s
 @keyframes trendLineDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes trendDotIn { from { opacity: 0; transform: scale(.2); } 60% { opacity: 1; } to { opacity: 1; transform: scale(1); } }
 @keyframes trendFadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* ============================================================
+   v4.6.8 — scrollbar / overflow polish
+   rank list never scrolls horizontally; entrance animations use
+   shrink+fade instead of lateral translation so scrollbars never flash
+   ============================================================ */
+.rank-content.list-scroll { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+@keyframes cardRise { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes cardPop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes dayColIn { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes planCardIn { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes stageFade { from { opacity: .35; } to { opacity: 1; } }
 </style>
 </head>
 <body>

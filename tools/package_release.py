@@ -47,7 +47,7 @@ def save_json(path, data):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(ROOT.parent.parent))
-    parser.add_argument("--name", default="AnimeList_v4.6_release")
+    parser.add_argument("--name", default="AnimeList_v4_release")
     parser.add_argument("--clean", action="store_true", help="remove personal data for public releases")
     args = parser.parse_args()
 
