@@ -1,4 +1,4 @@
-# One-click build for AnimeList_v4.4 (Windows / PowerShell)
+# One-click build for AnimeList v4.6 (Windows / PowerShell)
 # Usage: powershell -ExecutionPolicy Bypass -File .\tools\build.ps1
 # Output: dist\AnimeList_v4.exe and root AnimeList_v4.exe
 

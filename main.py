@@ -1,6 +1,7 @@
 import os
 import sys
 import re
+import html
 import json
 import time
 import queue
@@ -14,6 +15,8 @@ import difflib
 import bisect
 import base64
 import zlib
+import ctypes
+from ctypes import wintypes
 from collections import defaultdict
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -49,6 +52,232 @@ DETAIL_MAIN_FILE = os.path.join(DATA_ROOT, "detail_main.json")
 DETAIL_EXTRA_FILE = os.path.join(DATA_ROOT, "detail_extra.json")
 USER_FILE = os.path.join(DATA_ROOT, "user_data.json")
 STATE_FILE = os.path.join(DATA_ROOT, "app_state.json")
+HISTORY_FILE = os.path.join(DATA_ROOT, "history_date.json")
+HISTORY_KEEP = 13
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
+def _set_window_round_region(hwnd, radius=12):
+    try:
+        if os.name != "nt" or not hwnd:
+            return
+        user32 = ctypes.windll.user32
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return
+        w = rect.right - rect.left
+        h = rect.bottom - rect.top
+        if w <= 0 or h <= 0:
+            return
+        if radius is None or radius <= 0:
+            user32.SetWindowRgn.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.BOOL]
+            user32.SetWindowRgn.restype = ctypes.c_int
+            user32.SetWindowRgn(hwnd, None, True)
+            return
+        try:
+            scale = float(user32.GetDpiForWindow(hwnd)) / 96.0
+        except Exception:
+            scale = 1.0
+        rad = max(1, int(round(radius * scale)))
+        gdi = ctypes.windll.gdi32
+        gdi.CreateRoundRectRgn.restype = ctypes.c_void_p
+        rgn = gdi.CreateRoundRectRgn(0, 0, w + 1, h + 1, rad, rad)
+        if rgn:
+            user32.SetWindowRgn.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.BOOL]
+            user32.SetWindowRgn.restype = ctypes.c_int
+            if not user32.SetWindowRgn(hwnd, rgn, True):
+                gdi.DeleteObject(ctypes.c_void_p(rgn))
+    except Exception:
+        pass
+
+
+def _apply_window_round_region(window, radius=12):
+    try:
+        if os.name != "nt" or window is None or getattr(window, "native", None) is None:
+            return
+        hwnd = int(window.native.Handle.ToInt32())
+        _set_window_round_region(hwnd, radius)
+    except Exception:
+        pass
+
+
+def _apply_window_chrome(window):
+    try:
+        if os.name != "nt" or window is None or getattr(window, "native", None) is None:
+            return
+        hwnd = int(window.native.Handle.ToInt32())
+        user32 = ctypes.windll.user32
+        GWL_STYLE = -16
+        style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+        user32.SetWindowLongW(hwnd, GWL_STYLE, style | 0x00020000 | 0x00080000)
+        user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0027)
+    except Exception:
+        pass
+
+
+_SHADOW_HWND = 0
+_SHADOW_MAIN_HWND = 0
+_SHADOW_CLASS_NAME = "AnimeListShadowWindow"
+_SHADOW_WNDPROC = None
+_SHADOW_BRUSH = None
+_SHADOW_READY = threading.Event()
+
+
+def _shadow_wndproc(hwnd, msg, wparam, lparam):
+    try:
+        if msg == 0x0002:
+            ctypes.windll.user32.PostQuitMessage(0)
+            return 0
+        return ctypes.windll.user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+    except Exception:
+        return 0
+
+
+def _shadow_thread_main(main_hwnd):
+    global _SHADOW_HWND, _SHADOW_MAIN_HWND, _SHADOW_WNDPROC, _SHADOW_BRUSH
+    try:
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        gdi32 = ctypes.windll.gdi32
+        user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.DefWindowProcW.restype = ctypes.c_ssize_t
+        user32.PostQuitMessage.argtypes = [ctypes.c_int]
+        WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+        class _WNDCLASSEXW(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.UINT),
+                ("style", wintypes.UINT),
+                ("lpfnWndProc", WNDPROC),
+                ("cbClsExtra", ctypes.c_int),
+                ("cbWndExtra", ctypes.c_int),
+                ("hInstance", ctypes.c_void_p),
+                ("hIcon", ctypes.c_void_p),
+                ("hCursor", ctypes.c_void_p),
+                ("hbrBackground", ctypes.c_void_p),
+                ("lpszMenuName", wintypes.LPCWSTR),
+                ("lpszClassName", wintypes.LPCWSTR),
+                ("hIconSm", ctypes.c_void_p),
+            ]
+
+        _SHADOW_WNDPROC = WNDPROC(_shadow_wndproc)
+        gdi32.CreateSolidBrush.restype = ctypes.c_void_p
+        _SHADOW_BRUSH = gdi32.CreateSolidBrush(0)
+        hinst = kernel32.GetModuleHandleW(None)
+        wc = _WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        wc.style = 0
+        wc.lpfnWndProc = _SHADOW_WNDPROC
+        wc.hInstance = hinst
+        wc.hbrBackground = _SHADOW_BRUSH
+        wc.lpszClassName = _SHADOW_CLASS_NAME
+        user32.RegisterClassExW.argtypes = [ctypes.POINTER(_WNDCLASSEXW)]
+        user32.RegisterClassExW.restype = wintypes.ATOM
+        user32.RegisterClassExW(ctypes.byref(wc))
+        user32.CreateWindowExW.restype = ctypes.c_void_p
+        user32.CreateWindowExW.argtypes = [
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+        ]
+        hwnd = user32.CreateWindowExW(
+            0x00080000 | 0x00000020 | 0x00000080 | 0x08000000,
+            _SHADOW_CLASS_NAME, "", 0x80000000,
+            0, 0, 0, 0, 0, 0, hinst, 0
+        )
+        if not hwnd:
+            return
+        user32.SetLayeredWindowAttributes.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.BYTE, wintypes.DWORD]
+        user32.SetLayeredWindowAttributes(hwnd, 0, 95, 0x00000002)
+        _SHADOW_HWND = hwnd
+        _SHADOW_MAIN_HWND = main_hwnd
+        _SHADOW_READY.set()
+        user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+        user32.GetMessageW.restype = ctypes.c_int
+        user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        msg = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), 0, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+    except Exception:
+        _SHADOW_HWND = 0
+    finally:
+        _SHADOW_READY.set()
+
+
+def _init_window_shadow(main_hwnd):
+    global _SHADOW_MAIN_HWND
+    try:
+        if os.name != "nt" or not main_hwnd:
+            return
+        if _SHADOW_HWND:
+            _SHADOW_MAIN_HWND = main_hwnd
+            _update_window_shadow()
+            return
+        _SHADOW_READY.clear()
+        threading.Thread(target=_shadow_thread_main, args=(main_hwnd,), daemon=True).start()
+        _SHADOW_READY.wait(1.0)
+        if _SHADOW_HWND:
+            _update_window_shadow()
+    except Exception:
+        pass
+
+
+def _update_window_shadow(visible=True):
+    try:
+        if os.name != "nt" or not _SHADOW_HWND or not _SHADOW_MAIN_HWND:
+            return
+        user32 = ctypes.windll.user32
+        main_hwnd = _SHADOW_MAIN_HWND
+        if not visible or not main_hwnd or not user32.IsWindowVisible(main_hwnd) or user32.IsIconic(main_hwnd):
+            user32.ShowWindow(_SHADOW_HWND, 0)
+            return
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(main_hwnd, ctypes.byref(rect)):
+            return
+        margin = 8
+        w = rect.right - rect.left + margin * 2
+        h = rect.bottom - rect.top + margin * 2
+        x = rect.left - margin
+        y = rect.top - margin
+        gdi32 = ctypes.windll.gdi32
+        gdi32.CreateRoundRectRgn.restype = ctypes.c_void_p
+        gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
+        rgn = gdi32.CreateRoundRectRgn(0, 0, w + 1, h + 1, 36, 36)
+        if rgn:
+            user32.SetWindowRgn.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.BOOL]
+            user32.SetWindowRgn.restype = ctypes.c_int
+            user32.SetWindowRgn(_SHADOW_HWND, rgn, True)
+        user32.SetWindowPos.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, ctypes.c_int, wintypes.UINT,
+        ]
+        user32.SetWindowPos(_SHADOW_HWND, main_hwnd, x, y, w, h, 0x0010)
+        user32.ShowWindow(_SHADOW_HWND, 4)
+    except Exception:
+        pass
+
+
+def _destroy_window_shadow():
+    global _SHADOW_HWND
+    try:
+        if _SHADOW_HWND:
+            ctypes.windll.user32.PostMessageW(_SHADOW_HWND, 0x0010, 0, 0)
+    except Exception:
+        pass
+    _SHADOW_HWND = 0
+
+
+
 ARCHIVE_DIR = os.path.join(DATA_ROOT, "archive_data")
 
 RE_TIME = re.compile(r"([0-9]{1,2}:[0-9]{2})")
@@ -58,6 +287,141 @@ RE_WEEKDAY = re.compile(r'([一二三四五六日天1-7])')
 RE_B_TYPE2 = re.compile(rb'"type"\s*:\s*2\s*[,}]')
 RE_B_SUBJECT_ID = re.compile(rb'"subject_id"\s*:\s*(\d+)')
 RE_B_ID = re.compile(rb'"id"\s*:\s*(\d+)')
+RE_CJK_CHAR = re.compile(r'[\u4e00-\u9fff]')
+RE_KANA_CHAR = re.compile(r'[\u3040-\u30ff]')
+INFOBOX_NAME_PRIORITY = ('简体中文名', '中文名', '中文译名', '第二中文名', '译名', '大陆译名', '台湾译名', '香港译名')
+
+
+def _clean_infobox_name_value(value):
+    s = html.unescape(str(value or ''))
+    s = re.sub(r'(?is)<ref\b[^>]*>.*?</ref>', '', s)
+    s = re.sub(r'(?is)<[^>]+>', '', s)
+    s = re.sub(r'\[\[(?:[^|\]]*\|)?([^\]]+)\]\]', r'\1', s)
+    s = re.sub(r'\[https?://[^\s\]]+\s*([^\]]*)\]', r'\1', s)
+    s = s.strip().lstrip('*:：•-').strip()
+    return re.sub(r'\s+', ' ', s)
+
+
+def _parse_infobox_entries(infobox):
+    text = str(infobox or '').replace('\r\n', '\n').replace('\r', '\n')
+    entries = []
+    cur_key = None
+    cur_vals = []
+
+    def flush():
+        nonlocal cur_key, cur_vals
+        if cur_key is not None:
+            entries.append((cur_key, cur_vals))
+        cur_key = None
+        cur_vals = []
+
+    for raw in text.split('\n'):
+        line = raw.strip()
+        if not line:
+            if cur_key is not None:
+                cur_vals.append('')
+            continue
+        if line.startswith('}}'):
+            flush()
+            continue
+        m = re.match(r'^\|\s*([^=]+?)\s*=(.*)$', line)
+        if m:
+            flush()
+            cur_key = m.group(1).strip()
+            cur_vals = [m.group(2).strip()]
+        elif cur_key is not None:
+            cur_vals.append(line)
+    flush()
+    if not entries:
+        body = re.sub(r'^\s*\{\{\s*infobox\s*', '', text, flags=re.I)
+        body = re.sub(r'\s*\}\}\s*$', '', body)
+        for part in body.split('|'):
+            if '=' in part:
+                k, v = part.split('=', 1)
+                entries.append((k.strip(), [v.strip()]))
+    return entries
+
+
+def _is_chinese_display_name(name):
+    return bool(name and RE_CJK_CHAR.search(name) and not RE_KANA_CHAR.search(name))
+
+
+def _extract_infobox_chinese_name(infobox):
+    entries = _parse_infobox_entries(infobox)
+
+    def norm_key(k):
+        return re.sub(r'\s+', '', str(k or ''))
+
+    ranked = []
+    for idx, (key, vals) in enumerate(entries):
+        nk = norm_key(key)
+        rank = None
+        for pidx, pk in enumerate(INFOBOX_NAME_PRIORITY):
+            if nk == pk:
+                rank = pidx
+                break
+        if rank is None and ('中文名' in nk or '中文译名' in nk or nk.endswith('译名')):
+            rank = len(INFOBOX_NAME_PRIORITY) + idx
+        if rank is not None:
+            ranked.append((rank, vals))
+    ranked.sort(key=lambda x: x[0])
+    for _, vals in ranked:
+        for raw in vals:
+            name = _clean_infobox_name_value(raw)
+            if name and name not in ('—', '-', 'N/A', '暂无') and not RE_KANA_CHAR.search(name):
+                return name
+    alias_candidates = []
+    for key, vals in entries:
+        nk = norm_key(key)
+        if '别名' not in nk and '別名' not in nk:
+            continue
+        for raw in vals:
+            line = html.unescape(str(raw or '')).strip()
+            if not line or line in ('{', '}') or line.startswith('{{'):
+                continue
+            bracket = re.match(r'^\[(?:([^|\]]+)\|)?([^\]]*)\]$', line)
+            if bracket:
+                label = (bracket.group(1) or '').strip()
+                value = bracket.group(2).strip()
+                if not value:
+                    continue
+                if '中文' in label or '译名' in label:
+                    alias_candidates.append((0, value))
+                elif not label:
+                    alias_candidates.append((1, value))
+                elif any(x in label for x in ('别名', '昵称', '其他名义')):
+                    alias_candidates.append((2, value))
+                continue
+            cleaned = _clean_infobox_name_value(line)
+            if not cleaned:
+                continue
+            m = re.match(r'^([^=:：]{1,20})\s*[=:：]\s*(.+)$', cleaned)
+            if m:
+                label = m.group(1)
+                cleaned = m.group(2).strip()
+                priority = 0 if ('中文' in label or '译名' in label) else 2
+            else:
+                priority = 2
+            alias_candidates.append((priority, cleaned))
+    alias_candidates.sort(key=lambda x: x[0])
+    for _, candidate in alias_candidates:
+        for part in re.split(r'[、/]', candidate):
+            name = _clean_infobox_name_value(part)
+            if _is_chinese_display_name(name):
+                return name
+    return ''
+
+
+def _preferred_display_name(record):
+    if not isinstance(record, dict):
+        return ''
+    name_cn = str(record.get('name_cn') or '').strip()
+    if name_cn:
+        return name_cn
+    name = _extract_infobox_chinese_name(record.get('infobox') or '')
+    if name:
+        return name
+    return str(record.get('name') or '').strip()
 WEEKDAY_MAP = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "日": 7, "天": 7,
                "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7}
 EPISODE_LIMIT = 100
@@ -192,6 +556,12 @@ def _attempt_download_worker(label, url, proxies, zip_part, zip_path, total_size
             seg_hist = []
             with open(zip_part, mode) as f:
                 for chunk in r.iter_content(chunk_size=8192):
+                    for task_name in ("update", "history"):
+                        with _TASK_LOCK:
+                            active = task_name in _TASKS and _TASKS[task_name]["status"] in ("running", "paused")
+                        if active:
+                            task_pause_gate(task_name)
+                            break
                     if SHUTDOWN_EVENT.is_set():
                         raise Exception("操作已取消")
                     if cancel.is_set():
@@ -310,6 +680,83 @@ def download_archive_zip(zip_url, zip_path, total_size=0):
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 SHUTDOWN_EVENT = threading.Event()
 
+_TASK_LOCK = threading.Lock()
+_TASKS = {}
+
+def task_state(name):
+    with _TASK_LOCK:
+        task = _TASKS.get(name)
+        if not task:
+            return {"status": "idle", "progress": ""}
+        return {
+            "status": task["status"],
+            "progress": task.get("progress", ""),
+            "result": task.get("result"),
+            "error": task.get("error", "")
+        }
+
+def task_pause_gate(name):
+    while True:
+        with _TASK_LOCK:
+            task = _TASKS.get(name)
+            if not task or not task["pause"].is_set():
+                return
+            task["status"] = "paused"
+        time.sleep(0.2)
+
+def set_task_progress(name, text):
+    with _TASK_LOCK:
+        task = _TASKS.get(name)
+        if task:
+            task["progress"] = text
+
+def start_task(name, target, *args):
+    with _TASK_LOCK:
+        old = _TASKS.get(name)
+        if old and old["status"] in ("running", "paused"):
+            return False
+        task = {"status": "running", "progress": "", "pause": threading.Event(), "result": None, "error": ""}
+        _TASKS[name] = task
+    try:
+        state = read_state()
+        state.pop("task_error", None)
+        write_state(state)
+    except Exception:
+        pass
+
+    def runner():
+        try:
+            result = target(*args)
+            with _TASK_LOCK:
+                task["status"] = "done"
+                task["result"] = result
+        except Exception as exc:
+            with _TASK_LOCK:
+                task["status"] = "error"
+                task["error"] = str(exc)
+            try:
+                state = read_state()
+                state["task_error"] = f"{name}: {exc}"
+                state["progress"] = "错误"
+                write_state(state)
+            except Exception:
+                pass
+    threading.Thread(target=runner, name="AnimeList-" + name, daemon=True).start()
+    return True
+
+def toggle_task(name):
+    with _TASK_LOCK:
+        task = _TASKS.get(name)
+        if not task or task["status"] not in ("running", "paused"):
+            return "idle"
+        if task["pause"].is_set():
+            task["pause"].clear()
+            task["status"] = "running"
+        else:
+            task["pause"].set()
+            task["status"] = "paused"
+        return task["status"]
+
 # ==================== 系统代理接入 ====================
 # requests 只认 HTTP(S)_PROXY 环境变量、不读 Windows 系统代理；
 # 浏览器走系统代理(如 Clash 127.0.0.1:7890)快而程序直连被限速/卡住，故主动读取注册表接入
@@ -401,6 +848,68 @@ def load_local_data():
 
 def save_local_data(data):
     atomic_save(DATA_FILE, data)
+
+def load_history_data():
+    try:
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {"version": 1, "snapshots": {}}
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {"version": 1, "snapshots": {}}
+
+def save_history_data(data):
+    atomic_save(HISTORY_FILE, data)
+
+def history_snapshot_from_local(data):
+    result = {}
+    for key in ("rank", "rating", "collect"):
+        for group in data.get(key, []) or []:
+            for item in group[1] or []:
+                sid = str(item.get("subject_id"))
+                if sid in result:
+                    continue
+                score = item.get("score_exact")
+                if score is None:
+                    score = item.get("score_num") or 0
+                score_count = int(item.get("score_cnt") or 0)
+                # 评分人数不足 100 视为无效评分，仅保留收藏人数用于历史人数曲线
+                if score_count < 100:
+                    score = None
+                favorite = item.get("pop_count")
+                if favorite is None:
+                    raw = item.get("favorite")
+                    if isinstance(raw, dict):
+                        favorite = sum(v for v in raw.values() if isinstance(v, (int, float)))
+                    elif isinstance(raw, (int, float)):
+                        favorite = int(raw)
+                result[sid] = {
+                    "score": round(float(score), 2) if score else None,
+                    "score_count": score_count,
+                    "collect": int(favorite or 0)
+                }
+    return result
+
+def history_date_from_name(name):
+    m = re.search(r"(\d{4}-\d{2}-\d{2})", str(name))
+    return m.group(1) if m else None
+
+def update_history_snapshot(snapshot_date, snapshot):
+    history = load_history_data()
+    snapshots = history.setdefault("snapshots", {})
+    snapshots[str(snapshot_date)] = snapshot
+    keep = sorted(snapshots, reverse=True)[:HISTORY_KEEP]
+    history["snapshots"] = {k: snapshots[k] for k in keep}
+    history["version"] = 1
+    save_history_data(history)
+    return len(history["snapshots"])
+
+def history_progress_from_count(count):
+    return min(100, int(int(count or 0) * 100 / HISTORY_KEEP)) if HISTORY_KEEP else 0
+
+
+def history_progress():
+    history = load_history_data()
+    return history_progress_from_count(len(history.get("snapshots", {})))
 
 def _load_json_file(path):
     try:
@@ -637,41 +1146,8 @@ def fill_rec_scores(data):
 
 # ==================== 归档更新 ====================
 
-def build_weekly_baseline(local_data):
-    # 上周快照：优先取榜单条目的精确评分，缺失时回退 anime_brief 的一位小数评分
-    snap = {}
-    for key in ('rank', 'rating', 'collect'):
-        for group in (local_data.get(key) or []):
-            for a in (group[1] if len(group) > 1 else []):
-                sid = str(a.get('subject_id') or '')
-                if not sid:
-                    continue
-                score = a.get('score_exact')
-                if score is None and a.get('score_num'):
-                    score = a.get('score_num')
-                pop = a.get('pop_count')
-                prev = snap.get(sid)
-                if prev is None:
-                    snap[sid] = {'score': score, 'pop': pop}
-                else:
-                    if prev.get('score') is None and score is not None:
-                        prev['score'] = score
-                    if prev.get('pop') is None and pop is not None:
-                        prev['pop'] = pop
-    for sid, b in (local_data.get('anime_brief') or {}).items():
-        sid = str(sid)
-        prev = snap.get(sid)
-        if prev is None:
-            snap[sid] = {'score': b.get('score'), 'pop': b.get('pop_count')}
-        else:
-            if prev.get('score') is None:
-                prev['score'] = b.get('score')
-            if prev.get('pop') is None:
-                prev['pop'] = b.get('pop_count')
-    return snap
-
-
 def update_local_data():
+    task_pause_gate("update")
     state = read_state()
     # 清除上次失败残留的错误状态，避免本次更新期间前端轮询持续显示"更新失败"
     state.pop('error', None)
@@ -708,15 +1184,17 @@ def update_local_data():
             finally:
                 session.close()
         if not resp or resp.status_code != 200:
-            tried = '；'.join(request_errors) or '无响应'
-            raise Exception(f"获取版本信息失败：{tried}。请检查代理设置或网络连接")
-        release_data = resp.json()
-        zip_assets = [asset for asset in release_data.get('assets', [])
-                      if asset['name'].startswith('dump-') and asset['name'].endswith('.zip')]
-        if not zip_assets:
-            raise Exception("在 Github Release 中未解析到符合 dump-*.zip 格式的数据包。")
-        zip_assets.sort(key=lambda x: x['name'], reverse=True)
-        latest_asset = zip_assets[0]
+            # API 403/429 时从 Release 页面读取下载链接，避免 API 限流阻断正常更新。
+            assets = fetch_archive_assets()
+            latest_asset = max(assets, key=lambda x: (x[0], x[1]))[2]
+        else:
+            release_data = resp.json()
+            zip_assets = [asset for asset in release_data.get('assets', [])
+                          if asset['name'].startswith('dump-') and asset['name'].endswith('.zip')]
+            if not zip_assets:
+                raise Exception("在 Github Release 中未解析到符合 dump-*.zip 格式的数据包。")
+            zip_assets.sort(key=lambda x: x['name'], reverse=True)
+            latest_asset = zip_assets[0]
         zip_url = latest_asset['browser_download_url']
         zip_filename = latest_asset['name']
         zip_path = os.path.join(ARCHIVE_DIR, zip_filename)
@@ -727,30 +1205,16 @@ def update_local_data():
         if (state.get('archive_version') == zip_filename and has_detail_data()
                 and local_data.get('rec_scores_version') == REC_SCORES_VERSION
                 and local_data.get('data_abs_quarter') == current_abs_now):
+            date_key = history_date_from_name(zip_filename) or now.strftime("%Y-%m-%d")
+            update_history_snapshot(date_key, history_snapshot_from_local(local_data))
+            state['archive_date'] = date_key.replace('-', '')
+            state['history_progress'] = history_progress()
             state['progress'] = "已是最新版本 100%"
             write_state(state)
             try:
                 if os.path.exists(ARCHIVE_DIR): shutil.rmtree(ARCHIVE_DIR)
             except OSError: pass
             return
-
-        # 本次更新前把当前本地数据换算成“上周”基线，供评分变动/热度增长使用。
-        # 同一归档版本因跨季度/算法版本变化而重建时，不能拿自己和自己比较，需原样保留已有增量。
-        same_archive = (state.get('archive_version') == zip_filename)
-        prev_snapshot = {} if same_archive else build_weekly_baseline(local_data)
-        preserved_delta = {}
-        if same_archive:
-            for key in ('rank', 'rating', 'collect'):
-                for group in (local_data.get(key) or []):
-                    for a in (group[1] if len(group) > 1 else []):
-                        sid = str(a.get('subject_id') or '')
-                        if not sid:
-                            continue
-                        fields = {k: a[k] for k in
-                                  ('prev_score', 'score_delta', 'prev_pop', 'pop_delta', 'pop_pct')
-                                  if k in a}
-                        if fields:
-                            preserved_delta[sid] = fields
 
         if not os.path.exists(ARCHIVE_DIR):
             os.makedirs(ARCHIVE_DIR)
@@ -799,6 +1263,7 @@ def update_local_data():
         last_report = 0.0
         with open(subject_path, 'rb') as f:
             while True:
+                task_pause_gate("update")
                 line = f.readline()
                 if not line:
                     break
@@ -890,27 +1355,6 @@ def update_local_data():
                         "url": f"https://bgm.tv/subject/{item['id']}"
                     }
                     anime_obj.update(calc_anime_flags(tags_normalized))
-                    # 相较上周的评分变动与热度增长（旧安装无基线时不写字段）
-                    if same_archive:
-                        preserved = preserved_delta.get(str(item['id']))
-                        if preserved:
-                            anime_obj.update(preserved)
-                    else:
-                        prev = prev_snapshot.get(str(item['id']))
-                        if prev:
-                            new_score = score_exact if score_exact is not None else (score_num if score_num else None)
-                            prev_score = prev.get('score')
-                            if new_score is not None and prev_score is not None:
-                                anime_obj['prev_score'] = round(float(prev_score), 2)
-                                anime_obj['score_delta'] = round(float(new_score) - float(prev_score), 2)
-                            prev_pop = prev.get('pop')
-                            if prev_pop is not None:
-                                prev_pop = int(prev_pop)
-                                pop_delta = int(collect_count or 0) - prev_pop
-                                anime_obj['prev_pop'] = prev_pop
-                                anime_obj['pop_delta'] = pop_delta
-                                if prev_pop > 0:
-                                    anime_obj['pop_pct'] = round(pop_delta * 100.0 / prev_pop, 1)
                     detail_anime[str(item['id'])] = {
                         "title": title,
                         "date": date_str,
@@ -937,20 +1381,50 @@ def update_local_data():
         final_data = { "rank": [], "rating": [], "collect": [], "broadcast": [], "plan": [] }
         # 记录构建时的绝对季度：跨季后点更新即使归档同版也会强制重建，避免占位行被当成正式数据
         final_data['data_abs_quarter'] = current_abs
-        if same_archive:
-            if local_data.get('delta_base'):
-                final_data['delta_base'] = local_data.get('delta_base')
-            if local_data.get('delta_base_date'):
-                final_data['delta_base_date'] = local_data.get('delta_base_date')
-        elif prev_snapshot:
-            base_version = str(state.get('archive_version') or '')
-            final_data['delta_base'] = base_version
-            m = re.search(r'dump-(\d{4})-(\d{2})-(\d{2})', base_version)
-            if m:
-                final_data['delta_base_date'] = ''.join(m.groups())
         old_data = load_local_data()
         final_data["broadcast"] = old_data.get("broadcast", [])
         final_data["plan"] = old_data.get("plan", [])
+        prev_map = {}
+        for key in ('rank', 'rating', 'collect'):
+            for group in old_data.get(key, []) or []:
+                if not isinstance(group, (list, tuple)) or len(group) < 2:
+                    continue
+                for old_item in group[1] or []:
+                    sid = str(old_item.get('subject_id'))
+                    if not sid or sid in prev_map:
+                        continue
+                    prev_score = old_item.get('score_exact')
+                    if prev_score is None:
+                        prev_score = old_item.get('score_num')
+                    prev_map[sid] = {
+                        'score': prev_score,
+                        'pop': old_item.get('pop_count'),
+                    }
+
+        def attach_delta(anime_item):
+            prev = prev_map.get(str(anime_item.get('subject_id')))
+            if not prev:
+                return
+            cur_score = anime_item.get('score_exact')
+            if cur_score is None:
+                cur_score = anime_item.get('score_num')
+            prev_score = prev.get('score')
+            if cur_score is not None and prev_score is not None:
+                anime_item['prev_score'] = prev_score
+                anime_item['score_delta'] = round(float(cur_score) - float(prev_score), 2)
+            prev_pop = prev.get('pop')
+            if prev_pop is not None:
+                delta = int(anime_item.get('pop_count') or 0) - int(prev_pop)
+                anime_item['prev_pop'] = int(prev_pop)
+                anime_item['pop_delta'] = delta
+                anime_item['pop_pct'] = round(delta / int(prev_pop) * 100, 1) if prev_pop else 0.0
+
+        for group_key in anime_data:
+            for anime_item in anime_data[group_key]:
+                attach_delta(anime_item)
+        for bucket_key in bucket_data:
+            for anime_item in bucket_data[bucket_key]:
+                attach_delta(anime_item)
 
         sorted_keys = sorted(anime_data.keys(), key=lambda x: (x[0], int(x[1].replace('月', ''))), reverse=True)
 
@@ -1098,15 +1572,6 @@ def update_local_data():
                     ordered.append(cid)
             subject_characters_table[sid] = ordered
 
-        # (作品, 角色) -> 角色类型：1 主角 / 2 配角 / 3 客串；供声优实线/虚线标记使用
-        role_type_map = {}
-        for sid, char_list in subject_characters_raw.items():
-            for typ, _order, cid in char_list:
-                try:
-                    role_type_map[(str(sid), str(cid))] = int(typ)
-                except (TypeError, ValueError):
-                    role_type_map[(str(sid), str(cid))] = 0
-
         for staff_list in subject_persons_table.values():
             staff_list.sort(key=lambda x: x[2])
 
@@ -1125,8 +1590,7 @@ def update_local_data():
         person_career_va = defaultdict(list)
         for pid, sid, cid in career_va_raw:
             if pid in needed_person_ids:
-                role_type = role_type_map.get((str(sid), str(cid)), 0)
-                person_career_va[pid].append([sid, cid, role_type])
+                person_career_va[pid].append([sid, cid])
                 needed_character_ids.add(cid)
                 if sid not in career_subjects:
                     b = all_animes_brief[sid]
@@ -1145,7 +1609,7 @@ def update_local_data():
             for p in scan_jsonlines(p_path, RE_B_ID, person_ints):
                 pid = str(p.get('id') or '')
                 if pid in needed_person_ids:
-                    names[pid] = p.get('name_cn') or p.get('name') or ''
+                    names[pid] = _preferred_display_name(p)
             return names
 
         def scan_character_names():
@@ -1154,7 +1618,7 @@ def update_local_data():
             for c in scan_jsonlines(c_path, RE_B_ID, char_ints):
                 cid = str(c.get('id') or '')
                 if cid in needed_character_ids:
-                    names[cid] = c.get('name_cn') or c.get('name') or ''
+                    names[cid] = _preferred_display_name(c)
             return names
 
         with ThreadPoolExecutor(max_workers=2) as ex:
@@ -1206,6 +1670,10 @@ def update_local_data():
         write_state(state)
 
         state['archive_version'] = zip_filename
+        date_key = history_date_from_name(zip_filename) or datetime.now().strftime("%Y-%m-%d")
+        update_history_snapshot(date_key, history_snapshot_from_local(final_data))
+        state['archive_date'] = date_key.replace('-', '')
+        state['history_progress'] = history_progress()
 
         try:
             if os.path.exists(ARCHIVE_DIR):
@@ -1223,6 +1691,136 @@ def update_local_data():
         state['progress'] = "错误"
         write_state(state)
         raise
+
+def build_history_data():
+    """Build up to 13 weekly score/collection snapshots, one archive at a time."""
+    state = read_state()
+    history = load_history_data()
+    snapshots = history.setdefault("snapshots", {})
+    assets = fetch_archive_assets()
+
+    assets.sort(key=lambda x: x[0], reverse=True)
+    assets = assets[:HISTORY_KEEP]
+    if not assets:
+        raise Exception("未找到可用的历史归档")
+    state["archive_date"] = assets[0][0].replace("-", "")
+    state["history_progress"] = history_progress_from_count(len(snapshots))
+    write_state(state)
+
+    for index, (date_key, filename, asset) in enumerate(assets):
+        task_pause_gate("history")
+        if date_key in snapshots:
+            set_task_progress("history", f"历史数据 {history_progress_from_count(len(snapshots))}%")
+            continue
+        os.makedirs(ARCHIVE_DIR, exist_ok=True)
+        zip_path = os.path.join(ARCHIVE_DIR, filename)
+        try:
+            state = read_state()
+            state["history_progress"] = history_progress_from_count(len(snapshots))
+            state["progress"] = f"构建历史 {history_progress_from_count(len(snapshots))}%"
+            write_state(state)
+            download_archive_zip(asset["browser_download_url"], zip_path, asset.get("size", 0))
+            snapshot = {}
+            with zipfile.ZipFile(zip_path, "r") as archive:
+                subject_name = next((n for n in archive.namelist()
+                                     if n.rsplit('/', 1)[-1] == "subject.jsonlines"), None)
+                if not subject_name:
+                    raise Exception(f"{filename} 中未找到 subject 数据")
+                with archive.open(subject_name, "r") as src:
+                    for line in src:
+                        task_pause_gate("history")
+                        if not RE_B_TYPE2.search(line):
+                            continue
+                        try:
+                            item = json.loads(line)
+                            sid = str(item["id"])
+                            score = item.get("score") or 0
+                            details = item.get("score_details") or {}
+                            count = sum(v for v in details.values() if isinstance(v, (int, float)))
+                            if count:
+                                score = round(sum(float(k) * v for k, v in details.items()) / count, 2)
+                            favorite = item.get("favorite")
+                            if isinstance(favorite, dict):
+                                favorite = sum(v for v in favorite.values() if isinstance(v, (int, float)))
+                            snapshot[sid] = {
+                                "score": round(float(score), 2) if score and count >= 100 else None,
+                                "score_count": int(count),
+                                "collect": int(favorite or 0)
+                            }
+                        except Exception:
+                            continue
+            snapshots[date_key] = snapshot
+            history["snapshots"] = {k: snapshots[k] for k in sorted(snapshots, reverse=True)[:HISTORY_KEEP]}
+            history["version"] = 1
+            save_history_data(history)
+            snapshots = history["snapshots"]
+            state = read_state()
+            state["history_progress"] = history_progress_from_count(len(snapshots))
+            write_state(state)
+        finally:
+            for path in (zip_path, zip_path + ".part"):
+                try:
+                    if os.path.exists(path):
+                        os.remove(path)
+                except OSError:
+                    pass
+            try:
+                if os.path.exists(ARCHIVE_DIR):
+                    shutil.rmtree(ARCHIVE_DIR)
+            except OSError:
+                pass
+        set_task_progress("history", f"历史数据 {history_progress_from_count(len(snapshots))}%")
+
+    state = read_state()
+    state["history_progress"] = history_progress_from_count(len(snapshots))
+    state["progress"] = "历史构建完成 100%"
+    write_state(state)
+    return {"count": len(snapshots), "progress": history_progress_from_count(len(snapshots))}
+
+def fetch_archive_assets():
+    """Read release assets from the API, falling back to GitHub's HTML page on 403/rate limits."""
+    proxy = active_proxies()
+    session = requests.Session()
+    session.trust_env = False
+    try:
+        resp = session.get(GITHUB_API_URL, timeout=(5, 20), headers={"User-Agent": USER_AGENT}, proxies=proxy)
+        if resp.status_code == 200:
+            assets = []
+            for asset in resp.json().get("assets", []):
+                name = asset.get("name", "")
+                if name.startswith("dump-") and name.endswith(".zip"):
+                    date_key = history_date_from_name(name)
+                    if date_key:
+                        assets.append((date_key, name, asset))
+            if assets:
+                return assets
+
+        # The unauthenticated GitHub API is frequently rate-limited. The release
+        # page exposes the same download links without consuming the API quota.
+        page_url = "https://github.com/bangumi/Archive/releases/expanded_assets/archive"
+        page = session.get(page_url, timeout=(5, 20), headers={"User-Agent": USER_AGENT}, proxies=proxy)
+        if page.status_code != 200:
+            raise Exception(f"获取历史归档列表失败 (API HTTP {resp.status_code}, 页面 HTTP {page.status_code})")
+        links = re.findall(r'/bangumi/Archive/releases/download/archive/(dump-[^"<>]+?\.zip)', page.text)
+        assets = []
+        seen = set()
+        for name in links:
+            name = urllib.parse.unquote(name)
+            if name in seen:
+                continue
+            seen.add(name)
+            date_key = history_date_from_name(name)
+            if date_key:
+                assets.append((date_key, name, {
+                    "name": name,
+                    "browser_download_url": "https://github.com/bangumi/Archive/releases/download/archive/" + urllib.parse.quote(name),
+                    "size": 0
+                }))
+        if not assets:
+            raise Exception(f"获取历史归档列表失败 (HTTP {resp.status_code})，Release 页面未找到 ZIP 归档")
+        return assets
+    finally:
+        session.close()
 
 # ==================== 爬虫 ====================
 
@@ -1478,7 +2076,7 @@ def search_anime_and_build(keyword):
 
 # ==================== 用户同步 ====================
 
-def sync_user_collections(username):
+def sync_user_collections(username, task_name=None):
     if not username or not username.strip():
         save_user_watched([])
         try:
@@ -1496,6 +2094,8 @@ def sync_user_collections(username):
     session = get_session()
 
     while True:
+        if task_name:
+            task_pause_gate(task_name)
         url = f"https://api.bgm.tv/v0/users/{encoded_name}/collections?subject_type=2&limit={limit}&offset={offset}"
         try:
             resp = session.get(url, timeout=(5, 10), proxies=active_proxies())
@@ -1546,9 +2146,219 @@ def sync_user_collections(username):
         pass
     return watched_list
 
+def sync_task(username):
+    return sync_user_collections(username, "sync")
+
 # ==================== 后端接口 ====================
 
 class Api:
+    def _window(self):
+        try:
+            return webview.windows[0] if getattr(webview, "windows", None) else None
+        except Exception:
+            return None
+
+    def _window_hwnd(self):
+        try:
+            win = self._window()
+            if win is None:
+                return 0
+            native = getattr(win, "native", None)
+            if native is None:
+                return 0
+            handle = getattr(native, "Handle", None)
+            if handle is None:
+                return 0
+            try:
+                return int(handle.ToInt32())
+            except Exception:
+                return int(handle)
+        except Exception:
+            return 0
+
+    def _window_rect(self, hwnd=None):
+        hwnd = hwnd or self._window_hwnd()
+        if not hwnd or os.name != "nt":
+            return None
+        try:
+            rect = wintypes.RECT()
+            if not ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                return None
+            return (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+        except Exception:
+            return None
+
+    def _window_work_area(self, hwnd):
+        try:
+            monitor = ctypes.windll.user32.MonitorFromWindow(hwnd, 2)
+            if not monitor:
+                return self._window_rect(hwnd)
+            mi = _MONITORINFO()
+            mi.cbSize = ctypes.sizeof(_MONITORINFO)
+            if not ctypes.windll.user32.GetMonitorInfoW(monitor, ctypes.byref(mi)):
+                return self._window_rect(hwnd)
+            r = mi.rcWork
+            return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+        except Exception:
+            return self._window_rect(hwnd)
+
+    def _window_set_rect(self, hwnd, rect):
+        if not hwnd or not rect or os.name != "nt":
+            return False
+        try:
+            x, y, w, h = [int(v) for v in rect]
+            ctypes.windll.user32.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004)
+            return True
+        except Exception:
+            return False
+
+    def _window_state(self):
+        if not hasattr(self, "_win_maximized"):
+            self._win_maximized = False
+        if not hasattr(self, "_win_normal_rect"):
+            self._win_normal_rect = None
+        if not hasattr(self, "_win_lock"):
+            self._win_lock = threading.Lock()
+        return self._win_maximized, self._win_normal_rect
+
+    def window_get_state(self):
+        self._window_state()
+        return {"success": True, "maximized": bool(self._win_maximized)}
+
+    def window_minimize(self):
+        try:
+            win = self._window()
+            if win is not None:
+                win.minimize()
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def window_toggle_maximize(self):
+        try:
+            self._window_state()
+            hwnd = self._window_hwnd()
+            if not hwnd:
+                return {"success": False, "maximized": False}
+            with self._win_lock:
+                if self._win_maximized:
+                    self._win_maximized = False
+                    if self._win_normal_rect:
+                        self._window_set_rect(hwnd, self._win_normal_rect)
+                else:
+                    current = self._window_rect(hwnd)
+                    if current:
+                        self._win_normal_rect = current
+                    work_area = self._window_work_area(hwnd)
+                    if work_area:
+                        self._window_set_rect(hwnd, work_area)
+                        self._win_maximized = True
+                maximized = bool(self._win_maximized)
+            return {"success": True, "maximized": maximized}
+        except Exception as e:
+            return {"success": False, "error": str(e), "maximized": False}
+
+    def window_start_drag(self, screen_x=None, screen_y=None):
+        try:
+            self._window_state()
+            hwnd = self._window_hwnd()
+            if not hwnd or os.name != "nt":
+                return {"success": False}
+            user32 = ctypes.windll.user32
+            with self._win_lock:
+                if self._win_maximized:
+                    self._win_maximized = False
+                    rect = self._win_normal_rect or self._window_rect(hwnd)
+                    if rect:
+                        if screen_x is not None and screen_y is not None:
+                            try:
+                                wa = self._window_work_area(hwnd)
+                                if wa and wa[2] > 0 and wa[3] > 0:
+                                    fx = max(0.0, min(1.0, (float(screen_x) - wa[0]) / wa[2]))
+                                    x = int(float(screen_x) - rect[2] * fx)
+                                    y = int(float(screen_y) - 28)
+                                    rect = (x, y, rect[2], rect[3])
+                            except Exception:
+                                pass
+                        self._window_set_rect(hwnd, rect)
+            rect = self._window_rect(hwnd)
+            if not rect:
+                return {"success": False}
+            x0, y0, w0, h0 = rect
+            pt = wintypes.POINT()
+            if screen_x is None or screen_y is None:
+                user32.GetCursorPos(ctypes.byref(pt))
+                start_x, start_y = pt.x, pt.y
+            else:
+                start_x, start_y = int(screen_x), int(screen_y)
+            while user32.GetAsyncKeyState(0x01) & 0x8000:
+                user32.GetCursorPos(ctypes.byref(pt))
+                dx = pt.x - start_x
+                dy = pt.y - start_y
+                self._window_set_rect(hwnd, (x0 + dx, y0 + dy, w0, h0))
+                time.sleep(0.008)
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def window_start_resize(self, edge, screen_x=None, screen_y=None):
+        try:
+            self._window_state()
+            hwnd = self._window_hwnd()
+            if not hwnd or os.name != "nt":
+                return {"success": False}
+            directions = set(str(edge or "").lower())
+            if not directions:
+                return {"success": False}
+            rect = self._window_rect(hwnd)
+            if not rect:
+                return {"success": False}
+            with self._win_lock:
+                self._win_maximized = False
+            user32 = ctypes.windll.user32
+            x0, y0, w0, h0 = rect
+            pt = wintypes.POINT()
+            if screen_x is None or screen_y is None:
+                user32.GetCursorPos(ctypes.byref(pt))
+                start_x, start_y = pt.x, pt.y
+            else:
+                start_x, start_y = int(screen_x), int(screen_y)
+            try:
+                scale = float(user32.GetDpiForWindow(hwnd)) / 96.0
+            except Exception:
+                scale = 1.0
+            min_w = max(200, int(1280 * scale))
+            min_h = max(100, int(720 * scale))
+            while user32.GetAsyncKeyState(0x01) & 0x8000:
+                user32.GetCursorPos(ctypes.byref(pt))
+                dx = pt.x - start_x
+                dy = pt.y - start_y
+                x, y, w, h = x0, y0, w0, h0
+                if "e" in directions:
+                    w = max(min_w, w0 + dx)
+                if "w" in directions:
+                    w = max(min_w, w0 - dx)
+                    x = x0 + (w0 - w)
+                if "s" in directions:
+                    h = max(min_h, h0 + dy)
+                if "n" in directions:
+                    h = max(min_h, h0 - dy)
+                    y = y0 + (h0 - h)
+                self._window_set_rect(hwnd, (int(x), int(y), int(w), int(h)))
+                time.sleep(0.008)
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def window_close(self):
+        try:
+            win = self._window()
+            if win is not None:
+                win.destroy()
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     def get_local_data(self, compress=True):
         try:
             watched = load_user_watched()
@@ -1568,18 +2378,6 @@ class Api:
             return {"data": resp_data, "watched": watched, "anime_map": anime_map}
         except Exception as e:
             return {"error": str(e)}
-
-    # 最新下载的归档日期(取自归档包名 dump-YYYY-MM-DD.*.zip → YYYYMMDD)
-    def get_data_date(self):
-        try:
-            state = read_state()
-            version = str(state.get('archive_version') or '')
-            m = re.search(r'dump-(\d{4})-(\d{2})-(\d{2})', version)
-            if m:
-                return {"date": ''.join(m.groups())}
-            return {"date": ""}
-        except Exception as e:
-            return {"date": "", "error": str(e)}
 
     # 获取单个作品的详情主体(简介/标签/制作人员/角色声优)，来自 detail_main；履历另行按人拉取
     def get_anime_detail(self, subject_id):
@@ -1632,16 +2430,17 @@ class Api:
                 staff.append({"sid": str(sid_ref), "title": title, "date": date, "pos": pos})
 
             # 声优角色涉及的作品可能不在当前详情视图内，角色名随响应一并带回
+            # 注意：career_va 的条目为 [subject_id, character_id, role_type]（部分旧数据为两元组），
+            # 不能直接用两个变量解包，否则会抛出 ValueError 导致声优/角色履历整体加载失败。
             characters = {}
             va = []
             for entry in detail.get("career_va", {}).get(pid, []):
-                if not entry:
+                if not isinstance(entry, (list, tuple)) or len(entry) < 2:
                     continue
                 sid_ref, cid = entry[0], entry[1]
-                role_type = entry[2] if len(entry) > 2 else 0
+                role_type = entry[2] if len(entry) > 2 else None
                 title, date = meta_of(sid_ref)
-                va.append({"sid": str(sid_ref), "cid": cid, "title": title,
-                           "date": date, "role_type": role_type})
+                va.append({"sid": str(sid_ref), "cid": cid, "title": title, "date": date, "role_type": role_type})
                 if cid and str(cid) not in characters:
                     characters[str(cid)] = "未知角色"
 
@@ -1657,44 +2456,6 @@ class Api:
         except Exception as e:
             return {"error": str(e)}
 
-    # 全库人物检索：scope='cast' 只搜有配音履历者，'staff' 只搜有制作履历者；
-    # 名称完全一致 > 前缀 > 包含 > 文本相似度，返回相近结果供详情页底栏使用
-    def search_persons(self, keyword, scope='cast', limit=50):
-        try:
-            kw = RE_CLEAN_TEXT.sub('', str(keyword or '')).lower()
-            if not kw:
-                return {"success": True, "results": []}
-            names = load_detail_main_cached().get("persons") or {}
-            extra = load_detail_extra_cached()
-            career = extra.get("career_va" if scope == 'cast' else "career_staff") or {}
-            scored = []
-            for pid, works in career.items():
-                name = names.get(str(pid)) or ''
-                base = RE_CLEAN_TEXT.sub('', name).lower()
-                if not base:
-                    continue
-                if base == kw:
-                    score = 4.0
-                elif base.startswith(kw):
-                    score = 3.0
-                elif kw in base:
-                    score = 2.0
-                else:
-                    score = difflib.SequenceMatcher(None, kw, base).ratio()
-                    if score < 0.5:
-                        continue
-                scored.append((score, len(works or []), name, str(pid)))
-            scored.sort(key=lambda x: (-x[0], -x[1], x[2]))
-            try:
-                limit = max(1, min(100, int(limit)))
-            except (TypeError, ValueError):
-                limit = 50
-            results = [{"pid": pid, "name": name, "count": cnt}
-                       for _, cnt, name, pid in scored[:limit]]
-            return {"success": True, "results": results}
-        except Exception as e:
-            return {"error": str(e)}
-
     def get_update_progress(self):
         try:
             state = read_state()
@@ -1707,6 +2468,73 @@ class Api:
             return {"progress": progress, "error": error}
         except Exception as e:
             return {"progress": "", "error": str(e)}
+
+    def get_task_status(self, name):
+        return task_state(str(name))
+
+    def start_update_task(self):
+        if start_task("update", update_local_data):
+            return {"success": True, "status": "running"}
+        return {"success": False, "status": task_state("update").get("status", "running")}
+
+    def start_history_task(self):
+        if start_task("history", build_history_data):
+            return {"success": True, "status": "running"}
+        return {"success": False, "status": task_state("history").get("status", "running")}
+
+    def start_sync_task(self, username):
+        if start_task("sync", sync_task, username):
+            return {"success": True, "status": "running"}
+        return {"success": False, "status": task_state("sync").get("status", "running")}
+
+    def toggle_task(self, name):
+        return {"success": True, "status": toggle_task(str(name))}
+
+    def get_history_data(self):
+        try:
+            return load_history_data()
+        except Exception as e:
+            return {"version": 1, "snapshots": {}, "error": str(e)}
+
+    def get_history_dates(self):
+        try:
+            history = load_history_data()
+            return {"dates": sorted(history.get("snapshots", {}))}
+        except Exception as e:
+            return {"dates": [], "error": str(e)}
+
+    def get_history_subject(self, subject_id):
+        try:
+            history = load_history_data()
+            sid = str(subject_id)
+            points = {}
+            for date, snapshots in history.get("snapshots", {}).items():
+                item = snapshots.get(sid)
+                if not item:
+                    continue
+                # 兼容旧历史文件：评分人数不足 100 的历史评分不参与绘图
+                if int(item.get("score_count") or 0) < 100:
+                    item = dict(item)
+                    item["score"] = None
+                points[date] = item
+            return {"subject_id": sid, "points": points}
+        except Exception as e:
+            return {"subject_id": str(subject_id), "points": {}, "error": str(e)}
+
+    def get_app_status(self):
+        state = read_state()
+        archive_date = state.get("archive_date", "")
+        if not archive_date:
+            parsed = history_date_from_name(state.get("archive_version", ""))
+            archive_date = parsed.replace("-", "") if parsed else ""
+        if not archive_date:
+            dates = sorted(load_history_data().get("snapshots", {}))
+            if dates:
+                archive_date = dates[-1].replace("-", "")
+        return {
+            "archive_date": archive_date,
+            "history_progress": state.get("history_progress", history_progress())
+        }
 
     def get_sync_progress(self):
         try:
@@ -1885,7 +2713,8 @@ class Api:
         if not isinstance(ui, dict):
             ui = {}
         if isinstance(settings, dict):
-            for k in ('timeAxis', 'sortDescending', 'tipTrigger', 'tipMode', 'tipRadar', 'tipDetail'):
+            for k in ('timeAxis', 'sortDescending', 'tipTrigger', 'tipMode',
+                      'ratingCuts', 'heatPct', 'heatPct2', 'heatCuts', 'heatCutsV2', 'yearMode', 'pctMode', 'scheduleHideUnwatched'):
                 if k in settings:
                     ui[k] = settings[k]
         state['ui_settings'] = ui
@@ -1925,7 +2754,7 @@ def cleanup_temp_files():
             shutil.rmtree(ARCHIVE_DIR, ignore_errors=True)
     except OSError:
         pass
-    for path in (DATA_FILE, DETAIL_MAIN_FILE, DETAIL_EXTRA_FILE, USER_FILE, STATE_FILE):
+    for path in (DATA_FILE, DETAIL_MAIN_FILE, DETAIL_EXTRA_FILE, USER_FILE, STATE_FILE, HISTORY_FILE):
         tmp = path + ".tmp"
         try:
             if os.path.exists(tmp):
@@ -1953,33 +2782,34 @@ if __name__ == '__main__':
         v = _ui.get(key)
         return v if v in allowed else dflt
 
-    # 旧配置只有 tipMode 时按 panel/data 迁移到两个独立开关
-    _legacy_data = _ui.get('tipMode') == 'data'
-    _radar_on = _ui.get('tipRadar', not _legacy_data) is not False
-    _detail_on = _ui.get('tipDetail', _legacy_data) is True
-    _ui_query = 'ui=1&axis=%s&order=%s&trigger=%s&panel=%s&radar=%s&detail=%s' % (
+    _ui_query = 'ui=1&axis=%s&order=%s&trigger=%s&panel=%s' % (
         _ui_pick('timeAxis', ('v', 'h'), 'v'),
         '1' if _ui.get('sortDescending') is not False else '0',
         _ui_pick('tipTrigger', ('select', 'hover'), 'select'),
         _ui_pick('tipMode', ('data', 'panel'), 'panel'),
-        '1' if _radar_on else '0',
-        '1' if _detail_on else '0',
     )
-    page_url = html_path + '?' + _ui_query
+    # 把主题随 URL 传入页面：首帧（启动遮罩）直接使用正确主题，浅色模式不会先闪深色
+    _theme = read_state().get('theme', 'dark')
+    _theme = 'light' if _theme == 'light' else 'dark'
+    page_url = html_path + '?' + _ui_query + '&theme=' + _theme
 
     api = Api()
-    # 窗口空白底色与网页主题背景一致，避免显示瞬间出现纯白空白帧
-    _theme = read_state().get('theme', 'dark')
-    _bg_color = '#000000' if _theme == 'dark' else '#e6e6e6'
+    # 窗口底色、页面底色与启动遮罩三者使用同一个纯色，窗口出现后只发生一次揭幕淡入
+    _bg_color = '#070a15' if _theme == 'dark' else '#e9eefb'
     window = webview.create_window(
-        title='AnimeList_v4.4',
+        title='AnimeList_v4.6',
         url=page_url,
         js_api=api,
         width=1920,
         height=1080,
         min_size=(1280, 720),
-        background_color=_bg_color
+        background_color=_bg_color,
+        frameless=True,
+        easy_drag=False,
+        shadow=False
     )
+
+    window.events.shown += lambda: _apply_window_chrome(window)
     window.events.closing += api.shutdown
 
     webview.start(debug=False)
