@@ -3311,13 +3311,11 @@ function buildFilteredGroups(view) {
       let ordered;
       if (view === 'rank') ordered = future ? (g.items || []) : sortByGrade(g.items || []);
       else ordered = sortRatingUnrankedLast(g.items || []);
-      let idx = 0;
-      for (const item of ordered) {
-        if (!matchesFilters(item, year, 1, future, true)) continue;
-        idx++;
-        if (idx < state.filters.rankMin || idx > state.filters.rankMax) continue;
-        items.push({ item, pos: idx });
-      }
+      // 列表名次始终取完整排序中的原始位置：隐藏部分作品（已看筛选、搜索、分类等）后不重新编号
+      ordered.forEach((item, idx) => {
+        const pos = idx + 1;
+        if (matchesFilters(item, year, pos, future, false)) items.push({ item, pos });
+      });
     } else {
       (g.items || []).forEach((item, idx) => {
         const pos = idx + 1;
