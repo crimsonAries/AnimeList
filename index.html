@@ -2421,13 +2421,16 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
   transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
 }
+.global-search.search-combo:hover:not(:focus-within) {
+  border-color: color-mix(in srgb, var(--cyan) 45%, transparent);
+}
 .global-search.search-combo:focus-within {
   border-color: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--cyan), inset 0 0 22px rgba(75, 155, 255, .13), inset -40px 0 30px -30px rgba(255, 61, 154, .16);
+  box-shadow: 0 0 16px rgba(75, 155, 255, .16);
 }
 body[data-theme="light"] .global-search.search-combo { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8); }
 body[data-theme="light"] .global-search.search-combo:focus-within {
-  box-shadow: inset 0 0 0 1.5px var(--cyan), inset 0 0 20px rgba(37, 111, 232, .12), inset -40px 0 30px -30px rgba(227, 27, 120, .12);
+  box-shadow: 0 0 16px rgba(37, 111, 232, .13);
 }
 .search-combo .search-mode-btn {
   flex: 0 0 auto;
@@ -2533,6 +2536,83 @@ body[data-theme="light"] .rank-role-tag:hover { color: #256fe8; }
 }
 .plan-card-actions { justify-content: space-between; }
 .plan-card-actions .plan-move-right { margin-left: auto; }
+
+/* ============================================================
+   v4.7.2 — animated neon search focus ring + light toast theme
+   ============================================================ */
+body {
+  --search-ring-gradient: linear-gradient(100deg, #2f7dff 0%, #8a5cff 25%, #ff3d9a 50%, #8a5cff 75%, #2f7dff 100%);
+}
+body[data-theme="light"] {
+  --search-ring-gradient: linear-gradient(100deg, #1f6fe0 0%, #6a4be8 25%, #e0247f 50%, #6a4be8 75%, #1f6fe0 100%);
+}
+@keyframes searchNeonShift {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 100% 50%; }
+}
+/* Ring is a pseudo-element layered above every child (including the hovered mode
+   button) so the focus edge can never be covered by a child background. */
+.global-search.search-combo::after,
+.global-search.local-search::after {
+  content: '';
+  position: absolute;
+  padding: 1.5px;
+  background-image: var(--search-ring-gradient);
+  background-size: 300% 100%;
+  background-position: 0% 50%;
+  animation: searchNeonShift 3.4s linear infinite;
+  animation-play-state: paused;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity .18s ease;
+  pointer-events: none;
+  z-index: 8;
+}
+.global-search.search-combo::after {
+  inset: -1px;
+  border-radius: inherit;
+}
+.global-search.local-search::after {
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 34px;
+  border-radius: 0 12px 0 12px;
+}
+.global-search.search-combo:focus-within::after,
+.global-search.local-search:focus-within::after {
+  opacity: 1;
+  animation-play-state: running;
+}
+.global-search.local-search:focus-within .search-input {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.global-search.local-search .search-input:hover {
+  border-color: color-mix(in srgb, var(--cyan) 45%, transparent);
+}
+
+/* light theme toast: light glass surface, dark readable text */
+body[data-theme="light"] .toast {
+  color: var(--text);
+  background: linear-gradient(135deg, rgba(255, 255, 255, .97), rgba(238, 245, 255, .97));
+  border-color: rgba(37, 111, 232, .28);
+  border-left-color: var(--cyan);
+  box-shadow: 0 16px 36px rgba(48, 66, 112, .20), 0 0 18px rgba(37, 111, 232, .10);
+}
+body[data-theme="light"] .toast.success {
+  color: #145a29;
+  border-color: rgba(31, 122, 46, .36);
+  border-left-color: var(--success);
+}
+body[data-theme="light"] .toast.error {
+  color: #8e1238;
+  border-color: rgba(217, 38, 98, .34);
+  border-left-color: var(--danger);
+}
 </style>
 </head>
 <body>
