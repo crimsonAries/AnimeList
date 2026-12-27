@@ -2625,6 +2625,37 @@ body.window-morphing .app {
   .app { transition: none !important; }
   body.window-morphing .app { transform: none; opacity: 1; }
 }
+
+/* ============================================================
+   v4.7.4 — list header expand-all toggle + centered SVG chevrons
+   ============================================================ */
+.group-chevron {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  line-height: 1;
+}
+.group-chevron svg { display: block; width: 14px; height: 14px; }
+.list-expand-all {
+  justify-self: center;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .30);
+  border-radius: 0 7px 0 7px !important;
+  background: rgba(255, 255, 255, .12);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .10);
+  color: #f2f6ff;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+.list-expand-all:hover {
+  background: rgba(255, 255, 255, .22);
+  border-color: rgba(255, 255, 255, .55);
+  color: #fff;
+}
+.list-expand-all svg { display: block; width: 12px; height: 12px; }
 </style>
 </head>
 <body>
@@ -3069,6 +3100,8 @@ const state = {
   expandedQuarter: null,
   expandedYear: null,
   expandedInit: {},
+  groupExpandAll: null,
+  groupExpandHidden: new Set(),
   selectedSid: null,
   detailCache: new Map(),
   detailPending: new Set(),
@@ -3232,6 +3265,11 @@ function groupKey(view, group) {
   return `${view}|${groupYear(group)}|${groupLabel(group)}`;
 }
 
+function chevronSvg(dir) {
+  const d = dir === 'up' ? 'M7 15l5-6 5 6z' : dir === 'right' ? 'M9 6l6 6-6 6z' : 'M7 9l5 6 5-6z';
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}" fill="currentColor"/></svg>`;
+}
+
 function groupTitle(group) {
   const label = groupLabel(group);
   const year = groupYear(group);
@@ -3297,6 +3335,8 @@ function hydratePayload(payload) {
   state.expandedQuarter = null;
   state.expandedYear = null;
   state.expandedInit = {};
+  state.groupExpandAll = null;
+  state.groupExpandHidden = new Set();
   state.metaBySid = new Map();
   state.loadError = '';
   state._unifiedBase = null;
@@ -4133,8 +4173,12 @@ function renderRankList(box, view, groups) {
   const searchActive = !!state.search.trim();
   const expandedTarget = resolveExpandedTarget(groups);
   const expandedKey = expandedTarget ? expandedTarget.key : null;
+  const expandAllMode = state.groupExpandAll === true || (searchActive && state.groupExpandAll === null);
+  const expandNoneMode = state.groupExpandAll === false;
+  const isGroupExpanded = (g) => !expandNoneMode && (expandAllMode ? !state.groupExpandHidden.has(g.key) : expandedKey === g.key);
+  const allExpandedNow = groups.every(isGroupExpanded);
   const html = groups.map((g, gIdx) => {
-    const expanded = searchActive || expandedKey === g.key;
+    const expanded = isGroupExpanded(g);
     const watchedCount = g.items.filter(x => state.watched.has(String(x.item.subject_id))).length;
     const rows = g.items.map(({ item, pos }) => {
       const sid = String(item.subject_id);
@@ -4178,15 +4222,17 @@ function renderRankList(box, view, groups) {
     }).join('');
     return `<div class="group-card" data-gkey="${esc(g.key)}" style="--gi:${Math.min(gIdx, 7)}">
       <div class="group-head" data-toggle-group="${esc(g.key)}" data-group-year="${g.year}" data-group-label="${esc(g.label)}">
-        <span class="group-chevron">${expanded ? '▾' : '▸'}</span>
+        <span class="group-chevron">${chevronSvg(expanded ? 'down' : 'right')}</span>
         <span class="group-title">${esc(groupTitle({ 0: [g.year, g.label] }))}</span>
         <span class="group-progress">${esc(groupProgressText(g.items.length, watchedCount))}</span>
       </div>
       ${expanded ? `<div class="rank-rows">${rows}</div>` : ''}
     </div>`;
   }).join('');
+  const expandTitle = allExpandedNow ? '收起全部' : '展开全部';
   const header = `<div class="list-head">
-    <span></span><span>名次</span><span>作品</span><span>评分</span><span class="col-heat">热度</span>
+    <button type="button" class="list-expand-all${allExpandedNow ? ' is-expanded' : ''}" data-expand-all="${allExpandedNow ? 'collapse' : 'expand'}" title="${expandTitle}" aria-label="${expandTitle}" aria-pressed="${allExpandedNow ? 'true' : 'false'}">${chevronSvg(allExpandedNow ? 'up' : 'down')}</button>
+    <span>名次</span><span>作品</span><span>评分</span><span class="col-heat">热度</span>
     <span class="col-cnt">评分人数</span><span class="col-std">标准差</span><span class="col-rec">推荐分</span>
   </div>`;
   if (headerSlot) headerSlot.innerHTML = header;
@@ -6675,6 +6721,17 @@ function bindEvents() {
     if (open) openFilterPanel();
   });
 
+  const rankHeaderSlot = $('#rank-header-slot');
+  if (rankHeaderSlot) {
+    rankHeaderSlot.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-expand-all]');
+      if (!btn) return;
+      const collapse = btn.dataset.expandAll === 'collapse';
+      state.groupExpandAll = !collapse;
+      state.groupExpandHidden.clear();
+      renderRanking('group');
+    });
+  }
   const rankContent = $('#rank-content');
   rankContent.addEventListener('click', (e) => {
     const watch = e.target.closest('[data-watch]');
@@ -6697,18 +6754,24 @@ function bindEvents() {
     if (toggle) {
       if (toggle.dataset.busy === '1') return;
       const top = rankContent.scrollTop;
+      const card = toggle.closest('.group-card');
+      const rowsEl = card ? card.querySelector('.rank-rows') : null;
+      const wasExpanded = !!rowsEl;
+      const targetKey = toggle.dataset.toggleGroup || '';
+      const allModeNow = state.groupExpandAll === true || (!!state.search.trim() && state.groupExpandAll === null);
+      if (allModeNow) {
+        if (wasExpanded) state.groupExpandHidden.add(targetKey);
+        else state.groupExpandHidden.delete(targetKey);
+        renderRanking('group');
+        rankContent.scrollTop = top;
+        return;
+      }
       const year = Number(toggle.dataset.groupYear);
       const label = toggle.dataset.groupLabel;
-      const targetKey = toggle.dataset.toggleGroup || '';
-      let willExpand = false;
-      if (state.yearMode) {
-        willExpand = state.expandedYear !== year;
-      } else {
-        const cur = state.expandedQuarter;
-        const same = cur && cur.year === year && (cur.label == null || cur.label === label);
-        willExpand = !same;
-      }
+      const willExpand = !wasExpanded;
       const applyToggle = () => {
+        state.groupExpandAll = null;
+        state.groupExpandHidden.clear();
         if (state.yearMode) {
           state.expandedYear = willExpand ? year : null;
           state.expandedInit.year = true;
@@ -6733,8 +6796,6 @@ function bindEvents() {
           rankContent.scrollTop = top;
         }
       };
-      const card = toggle.closest('.group-card');
-      const rowsEl = card ? card.querySelector('.rank-rows') : null;
       if (!willExpand && card && rowsEl && motionOK && !state.search.trim()) {
         toggle.dataset.busy = '1';
         card.style.setProperty('--collapse-h', Math.max(40, rowsEl.scrollHeight) + 'px');
