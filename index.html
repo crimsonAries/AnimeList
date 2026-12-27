@@ -7356,6 +7356,12 @@ function bindEvents() {
       }, 0);
     });
   }
+  // Keep focus inside the search combo while pressing a dropdown item; otherwise
+  // the input's focusout commit runs on mousedown, hides the dropdown and the
+  // click never reaches the matched item.
+  dropdown.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.search-hit, .search-action')) e.preventDefault();
+  });
   dropdown.addEventListener('click', (e) => {
     const apply = e.target.closest('[data-search-apply]');
     if (apply) { applyGlobalSearchFilter(); return; }
