@@ -2743,8 +2743,7 @@ function fmtStatNumber(v, fmt) {
 }
 function statNumHtml(value, fmt) {
   if (value == null || value === '' || !isFinite(Number(value))) return '—';
-  const n = Number(value);
-  return `<span class="stat-num" data-count="${n}" data-fmt="${fmt}">${fmtStatNumber(n, fmt)}</span>`;
+  return `<span class="stat-num">${fmtStatNumber(Number(value), fmt)}</span>`;
 }
 const VIEW_LABEL = { rank: '综合排名', rating: '评分排名', collect: '热度排名' };
 const PLAN_LABEL = { 0: '正在补', 1: '计划补', 2: '排除项' };
@@ -4099,23 +4098,17 @@ function buildRadar(meta) {
     ${rings}${axisLines}<polygon class="radar-shape" points="${shape}" data-start="${radarStart}" data-target="${radarTarget}" data-cx="${cx}" data-cy="${cy}" data-r="${r}"></polygon>${dots}${labels}</svg></div>`;
 }
 
-let inspCountRaf = 0;
+let inspRadarRaf = 0;
 let lastOverviewAnimKey = '';
-function stopInspectorOverviewAnim() {
-  if (inspCountRaf) { cancelAnimationFrame(inspCountRaf); inspCountRaf = 0; }
+function stopInspectorRadarAnim() {
+  if (inspRadarRaf) { cancelAnimationFrame(inspRadarRaf); inspRadarRaf = 0; }
 }
-/* 详情概览入场动画（参考 4.4）：真实数字滚动 + 六维多边形/圆点由 50% 基线展开，500ms 三次缓出 */
-function animateInspectorOverview() {
-  stopInspectorOverviewAnim();
+/* 详情概览入场动画（参考 4.4）：仅六维多边形/圆点由 50% 基线展开，560ms 三次缓出；概览数字直接显示最终值 */
+function animateInspectorRadar() {
+  stopInspectorRadarAnim();
   if (!motionOK) return;
   const root = $('#inspector');
   if (!root) return;
-  const nums = Array.from(root.querySelectorAll('.stat-grid [data-count]')).map(node => ({
-    node,
-    v: Number(node.getAttribute('data-count')),
-    fmt: node.getAttribute('data-fmt') || 'plain',
-    final: node.textContent
-  }));
   const shape = root.querySelector('.radar-shape');
   let dots = [];
   let radarAt = null;
@@ -4147,26 +4140,22 @@ function animateInspectorOverview() {
       };
     }
   }
-  if (!nums.length && !radarAt) return;
-  const writeNums = (e) => nums.forEach(it => { it.node.textContent = e >= 1 ? it.final : fmtStatNumber(it.v * e, it.fmt); });
-  writeNums(0);
-  if (radarAt) radarAt(0);
+  if (!radarAt) return;
+  radarAt(0);
   const DUR = 560;
   const t0 = performance.now();
   const step = (now) => {
     const t = clamp((now - t0) / DUR, 0, 1);
     const e = 1 - Math.pow(1 - t, 3);
-    writeNums(e);
-    if (radarAt) radarAt(e);
+    radarAt(e);
     if (t < 1) {
-      inspCountRaf = requestAnimationFrame(step);
+      inspRadarRaf = requestAnimationFrame(step);
     } else {
-      inspCountRaf = 0;
-      writeNums(1);
-      if (radarAt) radarAt(1);
+      inspRadarRaf = 0;
+      radarAt(1);
     }
   };
-  inspCountRaf = requestAnimationFrame(step);
+  inspRadarRaf = requestAnimationFrame(step);
 }
 
 function bindTrendHover(root) {
@@ -4350,7 +4339,7 @@ function selectSubject(sid) {
 
 function closeInspector() {
   if (!state.selectedSid && $('#inspector').classList.contains('hidden')) return;
-  stopInspectorOverviewAnim();
+  stopInspectorRadarAnim();
   lastOverviewAnimKey = '';
   state.selectedSid = null;
   state.currentCareer = null;
@@ -4384,7 +4373,7 @@ let insFxKey = '';
 function renderInspector() {
   const box = $('#inspector-content');
   const sid = state.selectedSid;
-  stopInspectorOverviewAnim();
+  stopInspectorRadarAnim();
   if (!sid) {
     box.innerHTML = '';
     insFxKey = '';
@@ -4583,7 +4572,7 @@ function renderInspector() {
     const animKey = `${sid}|overview|${loadStage}`;
     if (animKey !== lastOverviewAnimKey) {
       lastOverviewAnimKey = animKey;
-      animateInspectorOverview();
+      animateInspectorRadar();
     }
   } else {
     lastOverviewAnimKey = '';
@@ -5638,6 +5627,8 @@ function applyTheme(theme, persist) {
   if (!changed || !persist || !motionOK) {
     clearTimeout(applyTheme._t1);
     clearTimeout(applyTheme._t2);
+    clearTimeout(applyTheme._t3);
+    document.body.classList.remove('theme-switching');
     const veil = $('#theme-veil');
     if (veil) veil.classList.remove('show');
     finish();
@@ -5645,18 +5636,31 @@ function applyTheme(theme, persist) {
   }
   const veil = $('#theme-veil');
   if (!veil) { finish(); return; }
+  clearTimeout(applyTheme._t1);
+  clearTimeout(applyTheme._t2);
+  clearTimeout(applyTheme._t3);
   veil.style.background = next === 'light'
     ? 'radial-gradient(900px 600px at 20% 10%, rgba(0,190,240,.36), transparent 62%), radial-gradient(900px 600px at 90% 90%, rgba(255,90,170,.28), transparent 62%), #eef4ff'
     : 'radial-gradient(900px 600px at 20% 10%, rgba(34,120,255,.36), transparent 62%), radial-gradient(900px 600px at 90% 90%, rgba(255,61,154,.24), transparent 62%), #070a15';
   veil.classList.add('show');
-  clearTimeout(applyTheme._t1);
-  clearTimeout(applyTheme._t2);
+  // Wait until the veil is fully opaque (0.2s transition + buffer) before switching variables.
   applyTheme._t1 = setTimeout(() => {
+    // Freeze every component/pseudo-element transition while CSS variables flip.
+    // Otherwise nav badges, filter count, inputs, inspector close button, cards, etc.
+    // are caught mid-transition when the veil fades away and appear to flicker.
+    document.body.classList.add('theme-switching');
     finish();
+    void document.body.offsetWidth; // commit all new-theme styles with transitions disabled
     requestAnimationFrame(() => {
-      applyTheme._t2 = setTimeout(() => veil.classList.remove('show'), 40);
+      applyTheme._t2 = setTimeout(() => {
+        document.body.classList.remove('theme-switching');
+        // Let the restored transition rules settle for one frame, then lift the veil.
+        requestAnimationFrame(() => {
+          applyTheme._t3 = setTimeout(() => veil.classList.remove('show'), 20);
+        });
+      }, 30);
     });
-  }, 190);
+  }, 240);
 }
 
 function applyDensity() {
