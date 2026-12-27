@@ -2548,12 +2548,13 @@ body[data-theme="light"] {
 }
 /* Ring is a pseudo-element layered above every child (including the hovered mode
    button) so the edge can never be covered by a child background. It sits inside
-   the control bounds: thin animated gradient ring on hover, thick ring on focus. */
+   the control bounds: 1px animated gradient ring on hover, 2px ring on focus.
+   Whole-pixel padding keeps every edge / corner exactly the same thickness. */
 .global-search.search-combo::after,
 .global-search.local-search::after {
   content: '';
   position: absolute;
-  padding: 1.25px;
+  padding: 1px;
   background-image: var(--search-ring-gradient);
   background-size: 300% 100%;
   background-repeat: repeat;
@@ -2565,7 +2566,7 @@ body[data-theme="light"] {
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
   opacity: 0;
-  transition: opacity .16s ease, padding .16s ease;
+  transition: opacity .16s ease;
   pointer-events: none;
   z-index: 8;
 }
@@ -2588,7 +2589,7 @@ body[data-theme="light"] {
 .global-search.search-combo:focus-within::after,
 .global-search.local-search:focus-within::after {
   opacity: 1;
-  padding: 2.25px;
+  padding: 2px;
   animation-play-state: running;
 }
 .global-search.local-search .search-input:hover,
