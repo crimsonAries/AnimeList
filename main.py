@@ -975,6 +975,108 @@ def load_detail_main_cached():
 def load_detail_extra_cached():
     return load_file_cached(DETAIL_EXTRA_FILE, load_detail_extra)
 
+# ---------- 制作人员 / 声优搜索索引（按需构建，随 detail_main 文件变化自动重建） ----------
+_STAFF_VA_INDEX_CACHE = {"key": None, "entries": []}
+_STAFF_VA_INDEX_LOCK = threading.Lock()
+
+def _load_staff_va_index():
+    st = os.stat(DETAIL_MAIN_FILE)
+    key = (st.st_mtime, st.st_size)
+    cached = _STAFF_VA_INDEX_CACHE
+    if cached["key"] == key:
+        return cached["entries"]
+    with _STAFF_VA_INDEX_LOCK:
+        if cached["key"] == key:
+            return cached["entries"]
+        detail = load_detail_main_cached()
+        persons = detail.get("persons") or {}
+        anime = detail.get("anime") or {}
+        idx = {}
+        for sid, v in anime.items():
+            sid_s = str(sid)
+            for s in (v.get("staff") or []):
+                if not isinstance(s, (list, tuple)) or not s:
+                    continue
+                pid = str(s[0])
+                e = idx.get(pid)
+                if e is None:
+                    e = [set(), False, False]
+                    idx[pid] = e
+                e[0].add(sid_s)
+                e[1] = True
+            for c in (v.get("characters") or []):
+                if not isinstance(c, (list, tuple)) or len(c) < 2:
+                    continue
+                vas = c[1] if isinstance(c[1], (list, tuple)) else [c[1]]
+                for pid in vas:
+                    if pid is None:
+                        continue
+                    pid = str(pid)
+                    e = idx.get(pid)
+                    if e is None:
+                        e = [set(), False, False]
+                        idx[pid] = e
+                    e[0].add(sid_s)
+                    e[2] = True
+        entries = []
+        for pid, e in idx.items():
+            name = persons.get(pid) or ""
+            if not name or name in ("未知", "未知角色"):
+                continue
+            sids = tuple(sorted(e[0], key=lambda x: (len(x), x)))
+            entries.append((pid, str(name), str(name).lower(), sids, bool(e[1]), bool(e[2])))
+        entries.sort(key=lambda x: (-len(x[3]), x[2], x[0]))
+        cached["key"] = key
+        cached["entries"] = entries
+        return entries
+
+def search_staff_va_entries(query, limit=10):
+    raw = str(query or "").strip()
+    empty = {"success": True, "query": raw, "subject_ids": [], "persons": []}
+    if not raw:
+        return empty
+    tokens = [t for t in raw.lower().split() if t]
+    if not tokens:
+        return empty
+    q_compact = "".join(tokens)
+    entries = _load_staff_va_index()
+    matched = []
+    for pid, name, name_l, sids, is_staff, is_va in entries:
+        if not all(tok in name_l for tok in tokens):
+            continue
+        if name_l == raw.lower() or name_l.replace(" ", "") == q_compact:
+            tier = 0
+        elif name_l.startswith(tokens[0]):
+            tier = 1
+        else:
+            tier = 2
+        matched.append((tier, -len(sids), len(name), name_l, pid, name, sids, is_staff, is_va))
+    if not matched:
+        return empty
+    matched.sort(key=lambda x: (x[0], x[1], x[2], x[3], x[4]))
+    # 精确同名时只用精确匹配者筛选；否则合并所有名称包含关键词的人员作品
+    exact = [m for m in matched if m[0] == 0]
+    chosen = exact if exact else matched
+    union = set()
+    for m in chosen:
+        union.update(m[6])
+    try:
+        lim = max(1, min(int(limit or 10), 30))
+    except (TypeError, ValueError):
+        lim = 10
+    person_hits = []
+    for m in matched[:lim]:
+        _, _, _, _, pid, name, sids, is_staff, is_va = m
+        person_hits.append({
+            "pid": pid,
+            "name": name,
+            "count": len(sids),
+            "staff": is_staff,
+            "va": is_va,
+            "sids": list(sids),
+        })
+    return {"success": True, "query": raw, "subject_ids": sorted(union), "persons": person_hits}
+
 def load_user_watched():
     try:
         with open(USER_FILE, "r", encoding="utf-8") as f:
@@ -2735,6 +2837,21 @@ class Api:
     def preload_detail_data(self):
         load_detail_main_cached()
         return {"success": True}
+
+    # 预热制作人员 / 声优搜索索引（后台执行，首次搜索无需等待构建）
+    def preload_staff_va_index(self):
+        try:
+            _load_staff_va_index()
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    # 标题栏搜索：按制作人员 / 声优名称匹配作品
+    def search_staff_va(self, query, limit=10):
+        try:
+            return search_staff_va_entries(query, limit)
+        except Exception as e:
+            return {"success": False, "error": str(e)}
 
     # 空闲预读履历文件(detail_extra)：进入详情页后后台执行，供履历/声优点击秒开
     def preload_detail_extra(self):

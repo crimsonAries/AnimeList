@@ -2372,6 +2372,37 @@ body[data-theme="light"] .matrix-table td.score-green .mx-score { color: var(--s
 body[data-theme="light"] .rank-row .rank-badge { color: var(--text); }
 body[data-theme="light"] .rank-row.watched .rank-badge { color: var(--muted); }
 body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text); }
+
+/* ============================================================
+   v4.7.0 — clickable detail tags + staff / VA search dropdown
+   ============================================================ */
+.tag-chip { cursor: pointer; }
+.tag-chip.active {
+  border-color: color-mix(in srgb, var(--cyan) 70%, transparent) !important;
+  color: var(--text) !important;
+  background: linear-gradient(135deg, rgba(75, 155, 255, .24), rgba(255, 61, 154, .18)) !important;
+}
+.search-group-label {
+  padding: 7px 12px 5px;
+  border-bottom: 1px solid var(--v-soft-line);
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: .4px;
+}
+.search-person-kind {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 0 5px 0 5px;
+  color: var(--cyan);
+  font-size: 10px;
+  line-height: 1;
+  vertical-align: 1px;
+  opacity: .88;
+}
 </style>
 </head>
 <body>
@@ -2422,7 +2453,7 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
       <span class="search-icon">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
       </span>
-      <input id="global-search-input" class="search-input" type="text" placeholder="搜索作品（Ctrl+K）" autocomplete="off" spellcheck="false">
+      <input id="global-search-input" class="search-input" type="text" placeholder="搜索作品 / 制作人员 / 声优（Ctrl+K）" autocomplete="off" spellcheck="false">
       <div id="search-dropdown" class="search-dropdown hidden"></div>
     </div>
     <div class="topbar-right">
@@ -2688,6 +2719,8 @@ const api = {
   getLocalDataRaw() { return window.pywebview.api.get_local_data(false); },
   getAnimeDetail(id) { return window.pywebview.api.get_anime_detail(id); },
   getPersonCareers(pid) { return window.pywebview.api.get_person_careers(pid); },
+  searchStaffVa(query, limit) { return window.pywebview.api.search_staff_va(query, limit); },
+  preloadStaffVaIndex() { return window.pywebview.api.preload_staff_va_index(); },
   openUrl(url) { return window.pywebview.api.open_url(url); },
   updateLocalData() { return window.pywebview.api.update_local_data(); },
   syncUserData(username) { return window.pywebview.api.sync_user_data(username); },
@@ -2801,12 +2834,13 @@ const state = {
   animeBrief: {},
   watched: new Set(),
   metaBySid: new Map(),
-  filters: { rankMin: 1, rankMax: RANK_SLIDER_MAX, yearMin: 2000, yearMax: CURRENT_YEAR + 1, minCntPct: 0, hideCompilation: true, hideShortMV: true, hideCN: true, hideWestern: true, hideR18: true, watchedFilter: 'all' },
+  filters: { rankMin: 1, rankMax: RANK_SLIDER_MAX, yearMin: 2000, yearMax: CURRENT_YEAR + 1, minCntPct: 0, hideCompilation: true, hideShortMV: true, hideCN: true, hideWestern: true, hideR18: true, watchedFilter: 'all', tags: [] },
   yearBounds: { min: 1999, max: CURRENT_YEAR + 2 },
   maxRank: 60,
   _unifiedBase: null,
   search: '',
   globalQuery: '',
+  staffVa: { query: '', subjectIds: new Set(), persons: [], pinnedPid: '' },
   expandedQuarter: null,
   expandedYear: null,
   expandedInit: {},
@@ -3041,6 +3075,8 @@ function hydratePayload(payload) {
   state.metaBySid = new Map();
   state.loadError = '';
   state._unifiedBase = null;
+  staffVaCache.clear();
+  resetStaffVaSearch();
   const unifiedForMax = getUnifiedBaseGroups();
   const yearUnion = new Map();
   for (const g of unifiedForMax) {
@@ -3140,6 +3176,22 @@ function renderAll() {
   renderInspector();
 }
 
+function activeFilterTags() {
+  return Array.isArray(state.filters.tags) ? state.filters.tags : [];
+}
+
+function itemTagNameSet(item) {
+  const sid = String(item && item.subject_id != null ? item.subject_id : '');
+  const brief = sid ? briefOf(sid) : null;
+  const raw = (brief && Array.isArray(brief.tags) && brief.tags.length) ? brief.tags : ((item && item.tags) || []);
+  const names = new Set();
+  for (const t of raw) {
+    const name = String(Array.isArray(t) ? (t[0] || '') : ((t && t.name) || '')).trim().toLowerCase();
+    if (name) names.add(name);
+  }
+  return names;
+}
+
 function matchesFilters(item, year, pos, future, skipRank) {
   const f = state.filters;
   if (f.hideCompilation && item.is_compilation) return false;
@@ -3164,9 +3216,21 @@ function matchesFilters(item, year, pos, future, skipRank) {
     const pc = item.pct_cnt != null ? Number(item.pct_cnt) : null;
     if (pc == null || !isFinite(pc) || pc > (100 - f.minCntPct)) return false;
   }
+  const wantTags = activeFilterTags();
+  if (wantTags.length) {
+    const names = itemTagNameSet(item);
+    for (const tag of wantTags) {
+      if (!names.has(String(tag).trim().toLowerCase())) return false;
+    }
+  }
   if (state.search) {
-    const q = state.search.trim().toLowerCase();
-    if (q && !String(item.title || '').toLowerCase().includes(q)) return false;
+    const raw = state.search.trim();
+    const q = raw.toLowerCase();
+    if (q && !String(item.title || '').toLowerCase().includes(q)) {
+      const sv = state.staffVa;
+      const sid = String(item.subject_id);
+      if (!(sv && sv.query === raw && sv.subjectIds && sv.subjectIds.has(sid))) return false;
+    }
   }
   return true;
 }
@@ -3371,6 +3435,7 @@ function activeFilterCount() {
   if (f.hideR18) n++;
   if (f.watchedFilter !== 'all') n++;
   if (state.search.trim()) n++;
+  n += activeFilterTags().length;
   return n;
 }
 
@@ -3402,6 +3467,7 @@ function renderChips() {
   if (!isFullYearRange(f)) chips.push(`<button class="chip" data-clear="year">年份 <b>${esc(yearRangeLabel(f))}</b> ×</button>`);
   if (f.minCntPct > 0) chips.push(`<button class="chip" data-clear="score">评分人数 <b>前 ${100 - f.minCntPct}%</b> ×</button>`);
   if (state.search.trim()) chips.push(`<button class="chip" data-clear="search">搜索 <b>${esc(state.search.trim())}</b> ×</button>`);
+  for (const tag of activeFilterTags()) chips.push(`<button class="chip" data-clear="tag" data-tag="${esc(tag)}">标签 <b>${esc(tag)}</b> ×</button>`);
   $('#filter-chips').innerHTML = chips.join('');
   const cnt = activeFilterCount();
   $('#filter-count').textContent = cnt ? `(${cnt})` : '';
@@ -3471,7 +3537,8 @@ function renderFilterSummary() {
     `评分人数 ${f.minCntPct > 0 ? '前 ' + (100 - f.minCntPct) + '%' : '不限'}`,
     `隐藏：${hidden.length ? hidden.join('、') : '无'}`,
     f.watchedFilter !== 'all' ? `观看：${f.watchedFilter === 'watched' ? '已看' : '未看'}` : '',
-    state.search.trim() ? `搜索：${state.search.trim()}` : ''
+    state.search.trim() ? `搜索：${state.search.trim()}` : '',
+    activeFilterTags().length ? `标签：${activeFilterTags().join('、')}` : ''
   ].filter(Boolean);
   const sum = $('#filter-summary');
   if (sum) sum.textContent = parts.join(' · ');
@@ -3609,22 +3676,58 @@ function applyFilterPanelInputs() {
   renderRanking('filter');
 }
 
-function clearFilter(kind) {
+function addTagFilter(tag) {
+  const name = String(tag || '').trim();
+  if (!name) return;
+  if (!Array.isArray(state.filters.tags)) state.filters.tags = [];
+  const low = name.toLowerCase();
+  if (state.filters.tags.some(t => String(t || '').trim().toLowerCase() === low)) {
+    toast(`标签「${name}」已在筛选中`, 'info');
+    return;
+  }
+  state.filters.tags.push(name);
+  syncInspectorTagStates();
+  renderRanking('filter');
+  toast(`已添加标签筛选：${name}`, 'success');
+}
+
+function syncInspectorTagStates() {
+  const active = new Set(activeFilterTags().map(t => String(t || '').trim().toLowerCase()));
+  $$('#inspector .tag-chip[data-tag-filter]').forEach(el => {
+    el.classList.toggle('active', active.has(String(el.dataset.tagFilter || '').trim().toLowerCase()));
+  });
+}
+
+function resetSearchState() {
+  state.search = '';
+  state.globalQuery = '';
+  const gi = $('#global-search-input');
+  if (gi) gi.value = '';
+  const dd = $('#search-dropdown');
+  if (dd) dd.classList.add('hidden');
+  resetStaffVaSearch();
+}
+
+function clearFilter(kind, arg) {
   const f = state.filters;
   if (kind === 'rank') { f.rankMin = 1; f.rankMax = RANK_SLIDER_MAX; }
   if (kind === 'year') { f.yearMin = state.yearBounds.min; f.yearMax = state.yearBounds.max; }
   if (kind === 'score') f.minCntPct = 0;
-  if (kind === 'search') { state.search = ''; const gi = $('#global-search-input'); if (gi) gi.value = ''; }
+  if (kind === 'search') resetSearchState();
+  if (kind === 'tag') {
+    const tag = String(arg || '').trim().toLowerCase();
+    f.tags = activeFilterTags().filter(t => String(t || '').trim().toLowerCase() !== tag);
+    syncInspectorTagStates();
+  }
   if (kind === 'hideWatched') f.watchedFilter = 'all';
   syncFilterInputs();
   renderRanking('filter');
 }
 
 function resetFilters() {
-  state.filters = { rankMin: 1, rankMax: RANK_SLIDER_MAX, yearMin: 2000, yearMax: state.currentYear + 1, minCntPct: 0, hideCompilation: true, hideShortMV: true, hideCN: true, hideWestern: true, hideR18: true, watchedFilter: 'all' };
-  state.search = '';
-  const gi = $('#global-search-input');
-  if (gi) gi.value = '';
+  state.filters = { rankMin: 1, rankMax: RANK_SLIDER_MAX, yearMin: 2000, yearMax: state.currentYear + 1, minCntPct: 0, hideCompilation: true, hideShortMV: true, hideCN: true, hideWestern: true, hideR18: true, watchedFilter: 'all', tags: [] };
+  resetSearchState();
+  syncInspectorTagStates();
   syncFilterInputs();
   renderRanking('filter');
 }
@@ -4416,11 +4519,13 @@ function renderInspector() {
         <div class="stat-item"><span>标准差</span><b>${statNumHtml(meta.std, 'dec2')}${sp(meta.pct_std)}</b></div>
       </div>`;
     const radar = buildRadar(meta);
+    const activeTagSet = new Set(activeFilterTags().map(t => String(t || '').trim().toLowerCase()));
     const tags = (anime.tags || brief.tags || []).slice(0, 30).map(t => {
       const name = Array.isArray(t) ? t[0] : (t && t.name) || '';
       const count = Array.isArray(t) ? t[1] : (t && t.count) || 0;
       if (!name) return '';
-      return `<span class="tag-chip">${esc(name)}${count ? `<i>${fmtInt(count)}</i>` : ''}</span>`;
+      const active = activeTagSet.has(String(name).trim().toLowerCase());
+      return `<button type="button" class="tag-chip${active ? ' active' : ''}" data-tag-filter="${esc(name)}" title="添加到筛选">${esc(name)}${count ? `<i>${fmtInt(count)}</i>` : ''}</button>`;
     }).filter(Boolean).join('');
     const rawSummary = anime.summary || '';
     const summaryMatch = rawSummary.match(/[\[【（(]\s*(?:简介)?原文\s*[\]】）)]/);
@@ -5062,13 +5167,8 @@ function commitModule(mod, animate) {
 
 function switchModule(mod, opts = {}) {
   if (!['rank', 'schedule', 'plan', 'data'].includes(mod)) return;
-  if (mod !== 'rank' && state.globalQuery) {
-    state.globalQuery = '';
-    state.search = '';
-    const gsi = $('#global-search-input');
-    if (gsi) gsi.value = '';
-    const dd = $('#search-dropdown');
-    if (dd) dd.classList.add('hidden');
+  if (mod !== 'rank' && (state.globalQuery || state.search)) {
+    resetSearchState();
   }
   const instant = !!(opts && opts.instant) || !motionOK;
   if (mod === state.module) {
@@ -5100,6 +5200,61 @@ function switchModule(mod, opts = {}) {
   }, 185);
 }
 
+let staffVaTimer = 0;
+let staffVaSeq = 0;
+const staffVaCache = new Map();
+
+function resetStaffVaSearch() {
+  clearTimeout(staffVaTimer);
+  staffVaSeq++;
+  state.staffVa = { query: '', subjectIds: new Set(), persons: [], pinnedPid: '', error: '' };
+}
+
+function staffVaRoleLabel(p) {
+  return [p && p.staff ? '制作' : '', p && p.va ? '声优' : ''].filter(Boolean).join(' / ');
+}
+
+function applyStaffVaResult(raw, res) {
+  const q = String(raw || '').trim();
+  const ids = new Set(((res && res.subject_ids) || []).map(String));
+  const persons = Array.isArray(res && res.persons) ? res.persons : [];
+  state.staffVa = { query: q, subjectIds: ids, persons, pinnedPid: '', error: '' };
+}
+
+function scheduleStaffVaSearch(raw, delay) {
+  const q = String(raw || '').trim();
+  clearTimeout(staffVaTimer);
+  if (!q) { resetStaffVaSearch(); return; }
+  if (state.staffVa.query === q && !state.staffVa.pinnedPid && !state.staffVa.error) return;
+  const cacheKey = q.toLowerCase();
+  if (staffVaCache.has(cacheKey)) {
+    applyStaffVaResult(q, staffVaCache.get(cacheKey));
+    if (state.module === 'rank' && state.search.trim() === q) renderRanking();
+    updateSearchDropdown();
+    return;
+  }
+  const seq = ++staffVaSeq;
+  const wait = delay == null ? 130 : delay;
+  staffVaTimer = setTimeout(async () => {
+    let res = null;
+    try {
+      if (typeof api.searchStaffVa !== 'function') throw new Error('unsupported');
+      res = await api.searchStaffVa(q);
+      if (seq !== staffVaSeq) return;
+      if (res && res.success === false) throw new Error(res.error || '搜索失败');
+      const safe = res || {};
+      staffVaCache.set(cacheKey, safe);
+      if (staffVaCache.size > 40) staffVaCache.delete(staffVaCache.keys().next().value);
+      applyStaffVaResult(q, safe);
+    } catch (e) {
+      if (seq !== staffVaSeq) return;
+      state.staffVa = { query: q, subjectIds: new Set(), persons: [], pinnedPid: '', error: String(e && e.message || e) };
+    }
+    if (state.module === 'rank' && state.search.trim() === q) renderRanking();
+    updateSearchDropdown();
+  }, wait);
+}
+
 function updateSearchDropdown() {
   const dd = $('#search-dropdown');
   if (!dd) return;
@@ -5112,18 +5267,55 @@ function updateSearchDropdown() {
   const q = raw.toLowerCase();
   const results = [];
   for (const item of state.metaBySid.values()) {
-    if (String(item.title || '').toLowerCase().includes(q)) {
-      results.push(item);
-      if (results.length >= 18) break;
-    }
+    if (String(item.title || '').toLowerCase().includes(q)) results.push(item);
   }
   results.sort((a, b) => (Number(a.overall_rank) || 999999) - (Number(b.overall_rank) || 999999));
-  let html = `<div class="search-action" data-search-apply="1">在排行榜中筛选 “${esc(raw)}”</div>`;
-  html += results.slice(0, 14).map(item => {
+  const sv = state.staffVa;
+  const svReady = !!(sv && sv.query === raw);
+  const persons = svReady && Array.isArray(sv.persons) ? sv.persons : [];
+  const svLoading = !svReady && !(staffVaCache.has(q));
+  const hitHtml = (item, prefix) => {
     const rank = item.overall_rank && item.overall_rank < 999999 ? '#' + item.overall_rank : '';
-    return `<div class="search-hit" data-search-sid="${esc(item.subject_id)}"><span class="search-hit-title">${esc(item.title || '—')}</span><span class="search-hit-meta">${esc(item.score_str || '—')} ${rank}</span></div>`;
-  }).join('');
-  if (!results.length) html += '<div class="small-note" style="padding:10px 12px;">本地目录未找到匹配作品</div>';
+    return `<div class="search-hit" data-search-sid="${esc(item.subject_id)}"><span class="search-hit-title">${esc(item.title || '—')}</span><span class="search-hit-meta">${prefix ? esc(prefix) + ' · ' : ''}${esc(item.score_str || '—')} ${rank}</span></div>`;
+  };
+  let html = `<div class="search-action" data-search-apply="1">在排行榜中筛选 “${esc(raw)}”</div>`;
+  if (svLoading) html += '<div class="search-group-label">正在搜索制作人员 / 声优…</div>';
+  if (persons.length) {
+    html += '<div class="search-group-label">制作人员 / 声优</div>';
+    html += persons.slice(0, 8).map(p => {
+      const kinds = staffVaRoleLabel(p);
+      return `<div class="search-hit" data-search-pid="${esc(p.pid)}"><span class="search-hit-title">${esc(p.name || '—')}${kinds ? `<span class="search-person-kind">${esc(kinds)}</span>` : ''}</span><span class="search-hit-meta">${fmtInt(p.count)} 部作品</span></div>`;
+    }).join('');
+  }
+  if (results.length) {
+    html += '<div class="search-group-label">作品标题</div>';
+    html += results.slice(0, 10).map(item => hitHtml(item, '')).join('');
+  }
+  if (svReady && sv.subjectIds && sv.subjectIds.size) {
+    const roleBySid = new Map();
+    for (const p of persons) {
+      for (const sid of (p.sids || [])) {
+        const key = String(sid);
+        const cur = roleBySid.get(key) || { staff: false, va: false };
+        cur.staff = cur.staff || !!p.staff;
+        cur.va = cur.va || !!p.va;
+        roleBySid.set(key, cur);
+      }
+    }
+    const related = [];
+    for (const sid of sv.subjectIds) {
+      const item = state.metaBySid.get(String(sid));
+      if (!item) continue;
+      if (String(item.title || '').toLowerCase().includes(q)) continue;
+      related.push(item);
+    }
+    related.sort((a, b) => (Number(a.overall_rank) || 999999) - (Number(b.overall_rank) || 999999));
+    if (related.length) {
+      html += '<div class="search-group-label">相关作品</div>';
+      html += related.slice(0, 10).map(item => hitHtml(item, staffVaRoleLabel(roleBySid.get(String(item.subject_id))))).join('');
+    }
+  }
+  if (!results.length && !persons.length && svReady) html += '<div class="small-note" style="padding:10px 12px;">本地目录未找到匹配作品、制作人员或声优</div>';
   dd.innerHTML = html;
   dd.classList.remove('hidden');
 }
@@ -5225,7 +5417,30 @@ async function addLocalBroadcastAnime(sid) {
 
 function applyGlobalSearchFilter() {
   const q = state.globalQuery.trim();
+  if (!q) return;
   state.search = q;
+  state.globalQuery = q;
+  state.rankingMode = 'list';
+  localStorage.setItem('al45_rank_mode', 'list');
+  switchModule('rank');
+  renderRanking();
+  if (!(state.staffVa && state.staffVa.query === q && !state.staffVa.pinnedPid)) scheduleStaffVaSearch(q, 0);
+  const dd = $('#search-dropdown');
+  if (dd) dd.classList.add('hidden');
+}
+
+function applyPersonSearch(person) {
+  if (!person) return;
+  const name = String(person.name || '').trim();
+  if (!name) return;
+  const sids = new Set((person.sids || []).map(String));
+  const gsi = $('#global-search-input');
+  state.globalQuery = name;
+  state.search = name;
+  if (gsi) gsi.value = name;
+  clearTimeout(staffVaTimer);
+  staffVaSeq++;
+  state.staffVa = { query: name, subjectIds: sids, persons: state.staffVa.persons || [], pinnedPid: String(person.pid || ''), error: '' };
   state.rankingMode = 'list';
   localStorage.setItem('al45_rank_mode', 'list');
   switchModule('rank');
@@ -6047,7 +6262,7 @@ function bindEvents() {
   });
   $('#filter-chips').addEventListener('click', (e) => {
     const clear = e.target.closest('[data-clear]');
-    if (clear) { clearFilter(clear.dataset.clear); return; }
+    if (clear) { clearFilter(clear.dataset.clear, clear.dataset.tag); return; }
     const open = e.target.closest('[data-open-filter]');
     if (open) openFilterPanel();
   });
@@ -6135,9 +6350,15 @@ function bindEvents() {
       state.search = gsi.value;
       renderRanking();
     }
+    scheduleStaffVaSearch(gsi.value);
     updateSearchDropdown();
   });
-  gsi.addEventListener('focus', () => { if (state.globalQuery.trim()) updateSearchDropdown(); });
+  gsi.addEventListener('focus', () => {
+    if (state.globalQuery.trim()) {
+      scheduleStaffVaSearch(state.globalQuery);
+      updateSearchDropdown();
+    }
+  });
   gsi.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -6149,6 +6370,12 @@ function bindEvents() {
   dropdown.addEventListener('click', (e) => {
     const apply = e.target.closest('[data-search-apply]');
     if (apply) { applyGlobalSearchFilter(); return; }
+    const personHit = e.target.closest('[data-search-pid]');
+    if (personHit) {
+      const person = (state.staffVa.persons || []).find(p => String(p.pid) === String(personHit.dataset.searchPid));
+      if (person) applyPersonSearch(person);
+      return;
+    }
     const hit = e.target.closest('[data-search-sid]');
     if (hit) {
       selectSubject(hit.dataset.searchSid);
@@ -6289,6 +6516,8 @@ function bindEvents() {
   const inspector = $('#inspector');
   inspector.addEventListener('click', (e) => {
     if (e.target.closest('[data-close-inspector]')) { closeInspector(); return; }
+    const tagBtn = e.target.closest('[data-tag-filter]');
+    if (tagBtn) { addTagFilter(tagBtn.dataset.tagFilter); return; }
     const tab = e.target.closest('[data-tab]');
     if (tab) { state.detailTab = tab.dataset.tab; renderInspector(); return; }
     const action = e.target.closest('[data-action]');
@@ -6414,6 +6643,7 @@ async function init() {
   // Everything is rendered, laid out and painted underneath the cover before it fades out.
   await revealBoot();
   setTimeout(autoBroadcastCheck, 900);
+  setTimeout(() => { try { api.preloadStaffVaIndex(); } catch (e) {} }, 900);
 }
 
 init();
