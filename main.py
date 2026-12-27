@@ -893,13 +893,49 @@ def history_date_from_name(name):
     m = re.search(r"(\d{4}-\d{2}-\d{2})", str(name))
     return m.group(1) if m else None
 
-def update_history_snapshot(snapshot_date, snapshot):
+def history_catalog_ids():
+    """Current catalog works: union of the three ranking tables in local_data.
+    History snapshots are sparse and only store these works, so every week has
+    the same universe no matter whether it was built from an archive or a data update."""
+    data = load_local_data()
+    ids = set()
+    for key in ("rank", "rating", "collect"):
+        for group in data.get(key, []) or []:
+            if not isinstance(group, (list, tuple)) or len(group) < 2:
+                continue
+            for item in group[1] or []:
+                sid = str(item.get("subject_id") or "")
+                if sid:
+                    ids.add(sid)
+    return ids
+
+def _sparse_history_snapshot(snapshot, catalog_ids):
+    if not isinstance(snapshot, dict):
+        return {}
+    out = {}
+    for sid, val in snapshot.items():
+        sid_s = str(sid)
+        if sid_s in catalog_ids and isinstance(val, dict):
+            out[sid_s] = val
+    return out
+
+def update_history_snapshot(snapshot_date, snapshot, source="local"):
     history = load_history_data()
     snapshots = history.setdefault("snapshots", {})
-    snapshots[str(snapshot_date)] = snapshot
-    keep = sorted(snapshots, reverse=True)[:HISTORY_KEEP]
-    history["snapshots"] = {k: snapshots[k] for k in keep}
-    history["version"] = 1
+    date_s = str(snapshot_date)
+    snapshots[date_s] = snapshot
+    meta = history.setdefault("meta", {})
+    meta[date_s] = {"source": source, "format": "sparse-v2"}
+    base_dates = history.get("archive_dates")
+    if isinstance(base_dates, list) and base_dates:
+        all_dates = [str(d) for d in base_dates] + [str(d) for d in snapshots.keys()]
+    else:
+        all_dates = [str(d) for d in snapshots.keys()]
+    keep = sorted(set(all_dates), reverse=True)[:HISTORY_KEEP]
+    history["archive_dates"] = keep
+    history["snapshots"] = {k: snapshots[k] for k in keep if k in snapshots}
+    history["meta"] = {k: meta[k] for k in keep if k in meta}
+    history["version"] = 2
     save_history_data(history)
     return len(history["snapshots"])
 
@@ -2012,17 +2048,91 @@ def update_local_data():
         write_state(state)
         raise
 
+def _history_snapshot_from_archive(zip_path, catalog_ids):
+    """Parse subject.jsonlines inside an archive dump and keep only the current
+    catalog works (sparse snapshot)."""
+    catalog_ints = {int(s) for s in catalog_ids if str(s).isdigit()}
+    snapshot = {}
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        subject_name = next((n for n in archive.namelist()
+                             if n.rsplit('/', 1)[-1] == "subject.jsonlines"), None)
+        if not subject_name:
+            raise Exception(f"{os.path.basename(zip_path)} 中未找到 subject 数据")
+        with archive.open(subject_name, "r") as src:
+            for line in src:
+                task_pause_gate("history")
+                if not RE_B_TYPE2.search(line):
+                    continue
+                if catalog_ints:
+                    m = RE_B_ID.search(line)
+                    if m:
+                        try:
+                            if int(m.group(1)) not in catalog_ints:
+                                continue
+                        except ValueError:
+                            pass
+                try:
+                    item = json.loads(line)
+                    sid = str(item.get("id") or "")
+                    if not sid or sid not in catalog_ids:
+                        continue
+                    score = item.get("score") or 0
+                    details = item.get("score_details") or {}
+                    count = sum(v for v in details.values() if isinstance(v, (int, float)))
+                    if count:
+                        score = round(sum(float(k) * v for k, v in details.items()) / count, 2)
+                    favorite = item.get("favorite")
+                    if isinstance(favorite, dict):
+                        favorite = sum(v for v in favorite.values() if isinstance(v, (int, float)))
+                    snapshot[sid] = {
+                        "score": round(float(score), 2) if score and count >= 100 else None,
+                        "score_count": int(count),
+                        "collect": int(favorite or 0)
+                    }
+                except Exception:
+                    continue
+    return snapshot
+
 def build_history_data():
-    """Build up to 13 weekly score/collection snapshots, one archive at a time."""
+    """Rebuild history as sparse snapshots for the latest 13 weekly archives.
+
+    * The 13 dates always come strictly from the newest 13 bangumi/Archive dumps.
+    * Every snapshot only stores the current catalog works (same sparse universe
+      as the snapshot written by a data update), never the full ~30k archive list.
+    * Existing target-date snapshots (legacy full archive snapshots or local
+      update snapshots of the same archive) are converted in place; only truly
+      missing weeks are downloaded.
+    """
     state = read_state()
     history = load_history_data()
-    snapshots = history.setdefault("snapshots", {})
+    raw_snapshots = history.get("snapshots") or {}
+    raw_meta = history.get("meta") or {}
     assets = fetch_archive_assets()
 
     assets.sort(key=lambda x: x[0], reverse=True)
     assets = assets[:HISTORY_KEEP]
     if not assets:
         raise Exception("未找到可用的历史归档")
+    catalog_ids = history_catalog_ids()
+    if not catalog_ids:
+        raise Exception("当前本地榜单数据为空，无法构建历史快照")
+    target_dates = [d for d, _, _ in assets]
+
+    # Drop snapshots outside the newest 13 archive dates; convert existing
+    # snapshots for the target dates to the sparse format.
+    snapshots = {}
+    meta = {}
+    for date_key, filename, asset in assets:
+        existing = raw_snapshots.get(date_key)
+        if isinstance(existing, dict) and existing:
+            snapshots[date_key] = _sparse_history_snapshot(existing, catalog_ids)
+            meta[date_key] = {"source": "archive", "format": "sparse-v2", "archive": filename}
+    history["snapshots"] = snapshots
+    history["meta"] = meta
+    history["archive_dates"] = target_dates
+    history["version"] = 2
+    save_history_data(history)
+
     state["archive_date"] = assets[0][0].replace("-", "")
     state["history_progress"] = history_progress_from_count(len(snapshots))
     write_state(state)
@@ -2040,40 +2150,13 @@ def build_history_data():
             state["progress"] = f"构建历史 {history_progress_from_count(len(snapshots))}%"
             write_state(state)
             download_archive_zip(asset["browser_download_url"], zip_path, asset.get("size", 0))
-            snapshot = {}
-            with zipfile.ZipFile(zip_path, "r") as archive:
-                subject_name = next((n for n in archive.namelist()
-                                     if n.rsplit('/', 1)[-1] == "subject.jsonlines"), None)
-                if not subject_name:
-                    raise Exception(f"{filename} 中未找到 subject 数据")
-                with archive.open(subject_name, "r") as src:
-                    for line in src:
-                        task_pause_gate("history")
-                        if not RE_B_TYPE2.search(line):
-                            continue
-                        try:
-                            item = json.loads(line)
-                            sid = str(item["id"])
-                            score = item.get("score") or 0
-                            details = item.get("score_details") or {}
-                            count = sum(v for v in details.values() if isinstance(v, (int, float)))
-                            if count:
-                                score = round(sum(float(k) * v for k, v in details.items()) / count, 2)
-                            favorite = item.get("favorite")
-                            if isinstance(favorite, dict):
-                                favorite = sum(v for v in favorite.values() if isinstance(v, (int, float)))
-                            snapshot[sid] = {
-                                "score": round(float(score), 2) if score and count >= 100 else None,
-                                "score_count": int(count),
-                                "collect": int(favorite or 0)
-                            }
-                        except Exception:
-                            continue
-            snapshots[date_key] = snapshot
-            history["snapshots"] = {k: snapshots[k] for k in sorted(snapshots, reverse=True)[:HISTORY_KEEP]}
-            history["version"] = 1
+            snapshots[date_key] = _history_snapshot_from_archive(zip_path, catalog_ids)
+            meta[date_key] = {"source": "archive", "format": "sparse-v2", "archive": filename}
+            history["snapshots"] = snapshots
+            history["meta"] = meta
+            history["archive_dates"] = target_dates
+            history["version"] = 2
             save_history_data(history)
-            snapshots = history["snapshots"]
             state = read_state()
             state["history_progress"] = history_progress_from_count(len(snapshots))
             write_state(state)
@@ -2091,6 +2174,15 @@ def build_history_data():
                 pass
         set_task_progress("history", f"历史数据 {history_progress_from_count(len(snapshots))}%")
 
+    # Final strict pass: exactly the newest 13 archive dates, sparse only.
+    final_snapshots = {d: _sparse_history_snapshot(snapshots.get(d), catalog_ids) for d in target_dates}
+    final_meta = {d: meta.get(d, {"source": "archive", "format": "sparse-v2"}) for d in target_dates}
+    history["snapshots"] = final_snapshots
+    history["meta"] = final_meta
+    history["archive_dates"] = target_dates
+    history["version"] = 2
+    save_history_data(history)
+    snapshots = final_snapshots
     state = read_state()
     state["history_progress"] = history_progress_from_count(len(snapshots))
     state["progress"] = "历史构建完成 100%"
@@ -2920,7 +3012,10 @@ class Api:
     def get_history_dates(self):
         try:
             history = load_history_data()
-            return {"dates": sorted(history.get("snapshots", {}))}
+            dates = history.get("archive_dates")
+            if not isinstance(dates, list) or not dates:
+                dates = list((history.get("snapshots") or {}).keys())
+            return {"dates": sorted(str(d) for d in dates)}
         except Exception as e:
             return {"dates": [], "error": str(e)}
 

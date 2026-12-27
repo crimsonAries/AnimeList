@@ -2306,6 +2306,7 @@ body[data-theme="light"] .matrix-table td.score-green .mx-score { color: var(--s
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.trend-lead-dash { opacity: .72; }
 .trend-point .trend-dot {
   transform-box: fill-box;
   transform-origin: center;
@@ -2314,6 +2315,7 @@ body[data-theme="light"] .matrix-table td.score-green .mx-score { color: var(--s
    never when the same overview is merely re-rendered by mark-watched etc. */
 .trend-anim .trend-item:not(.trend-loading) .trend-head b { animation: trendValueIn .5s cubic-bezier(.16, 1, .3, 1) both; }
 .trend-anim .trend-base { opacity: 0; animation: trendBaseIn .4s ease-out both; }
+.trend-anim .trend-lead-dash { opacity: 0; animation: trendDashIn .5s ease-out .04s both; }
 .trend-anim .trend-area { opacity: 0; animation: trendAreaIn .8s ease-out .16s both; }
 .trend-anim .trend-line {
   stroke-dasharray: 1;
@@ -2328,6 +2330,7 @@ body[data-theme="light"] .matrix-table td.score-green .mx-score { color: var(--s
 .trend-anim .trend-item:not(.trend-loading) .trend-range { animation: trendFadeIn .5s ease-out .28s both; }
 @keyframes trendValueIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes trendBaseIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes trendDashIn { from { opacity: 0; } to { opacity: .72; } }
 @keyframes trendAreaIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes trendLineDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes trendDotIn { from { opacity: 0; transform: scale(.2); } 60% { opacity: 1; } to { opacity: 1; transform: scale(1); } }
@@ -4910,12 +4913,26 @@ function buildTrendLoading() {
   return item('评分趋势') + item('收藏趋势');
 }
 
-function buildTrendChart(points, key, label, color) {
-  const entries = Object.entries(points || {})
-    .map(([d, v]) => ({ d, v: key === 'collect' ? Number(v.collect) : (v.score == null ? null : Number(v.score)) }))
-    .filter(x => x.v != null && isFinite(x.v))
-    .sort((a, b) => String(a.d).localeCompare(String(b.d)));
-  if (entries.length < 2) return `<div class="trend-item"><div class="trend-head"><span>${label}</span><b>—</b></div><svg class="trend-svg" viewBox="0 0 180 56"><text x="90" y="31" text-anchor="middle" class="trend-empty-text">历史数据不足</text></svg><div class="trend-range"><span>—</span><span>—</span></div></div>`;
+const TREND_SLOT_COUNT = 13;
+function buildTrendChart(points, key, label, color, dates) {
+  const pts = points || {};
+  // The chart always has 13 fixed time slots matching the newest 13 archive
+  // dates. A work missing a week keeps that slot empty; adjacent valid points
+  // are connected directly across the gap.
+  let slotDates = (Array.isArray(dates) ? dates : []).map(d => String(d)).sort();
+  if (!slotDates.length) slotDates = Object.keys(pts).map(d => String(d)).sort();
+  if (slotDates.length > TREND_SLOT_COUNT) slotDates = slotDates.slice(-TREND_SLOT_COUNT);
+  const lastSlot = TREND_SLOT_COUNT - 1;
+  const entries = [];
+  slotDates.forEach((d, i) => {
+    const v = pts[d];
+    if (!v) return;
+    const val = key === 'collect' ? Number(v.collect) : (v.score == null ? null : Number(v.score));
+    if (val == null || !isFinite(val)) return;
+    entries.push({ i, d, v: val });
+  });
+  const rangeHtml = `<div class="trend-range"><span>${slotDates.length ? esc(slotDates[0].slice(5)) : '—'}</span><span>${slotDates.length ? esc(slotDates[slotDates.length - 1].slice(5)) : '—'}</span></div>`;
+  if (!entries.length) return `<div class="trend-item"><div class="trend-head"><span>${label}</span><b>—</b></div><svg class="trend-svg" viewBox="0 0 180 56"><text x="90" y="31" text-anchor="middle" class="trend-empty-text">历史数据不足</text></svg>${rangeHtml}</div>`;
   const vals = entries.map(e => e.v);
   let min = Math.min(...vals), max = Math.max(...vals);
   if (key !== 'collect') {
@@ -4928,24 +4945,31 @@ function buildTrendChart(points, key, label, color) {
     min -= 1;
   }
   const w = 180, h = 56, pad = 5;
-  const coords = entries.map((e, i) => {
-    const x = pad + (w - pad * 2) * (i / (entries.length - 1));
-    const y = pad + (h - pad * 2) * (1 - (e.v - min) / (max - min));
-    return [x, y];
-  });
-  const lineD = 'M ' + coords.map(c => `${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(' L ');
+  // Fixed 1/12 horizontal step between adjacent time slots.
+  const xOfSlot = (i) => pad + (w - pad * 2) * (i / lastSlot);
+  const yOf = (v) => pad + (h - pad * 2) * (1 - (v - min) / (max - min));
+  const coords = entries.map(e => [xOfSlot(e.i), yOf(e.v)]);
   const baseY = (h - pad).toFixed(1);
-  const areaD = `M ${coords[0][0].toFixed(1)} ${baseY} L ${coords.map(c => `${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(' L ')} L ${coords[coords.length - 1][0].toFixed(1)} ${baseY} Z`;
+  const lineD = coords.length >= 2
+    ? 'M ' + coords.map(c => `${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(' L ')
+    : '';
+  const areaD = coords.length >= 2
+    ? `M ${coords[0][0].toFixed(1)} ${baseY} L ${coords.map(c => `${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(' L ')} L ${coords[coords.length - 1][0].toFixed(1)} ${baseY} Z`
+    : '';
   const gradId = `trendGrad-${key}`;
-  const last = entries[entries.length - 1];
   const first = entries[0];
+  const last = entries[entries.length - 1];
   const lastVal = key === 'collect' ? fmtInt(Math.round(last.v)) : last.v.toFixed(2);
-  const span = Math.max(1, entries.length - 1);
-  const pointsHtml = coords.map((c, i) => {
-    const e = entries[i];
+  // Leading missing weeks: horizontal dashed line from slot 0 to the first
+  // valid point at that point's height.
+  const leadDash = first.i > 0
+    ? `<line class="trend-lead-dash" x1="${xOfSlot(0).toFixed(1)}" y1="${coords[0][1].toFixed(1)}" x2="${coords[0][0].toFixed(1)}" y2="${coords[0][1].toFixed(1)}" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="3 3.2"></line>`
+    : '';
+  const pointsHtml = coords.map((c, idx) => {
+    const e = entries[idx];
     const value = key === 'collect' ? fmtInt(Math.round(e.v)) : Number(e.v).toFixed(2);
-    const baseR = i === entries.length - 1 ? 2.6 : 2.2;
-    const delay = (0.10 + (i / span) * 0.62).toFixed(3);
+    const baseR = idx === entries.length - 1 ? 2.6 : 2.2;
+    const delay = (0.10 + (e.i / lastSlot) * 0.62).toFixed(3);
     return `<g class="trend-point" data-date="${esc(e.d)}" data-value="${esc(value)}" style="--d:${delay}s">
       <circle class="trend-hit" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="6.5"></circle>
       <circle class="trend-dot" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="${baseR}" data-base-r="${baseR}" fill="${color}"></circle>
@@ -4961,11 +4985,12 @@ function buildTrendChart(points, key, label, color) {
         </linearGradient>
       </defs>
       <line class="trend-base" x1="${pad}" y1="${baseY}" x2="${w - pad}" y2="${baseY}" stroke="var(--border)" stroke-width="1"></line>
-      <path class="trend-area" d="${areaD}" fill="url(#${gradId})"></path>
-      <path class="trend-line" pathLength="1" d="${lineD}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+      ${areaD ? `<path class="trend-area" d="${areaD}" fill="url(#${gradId})"></path>` : ''}
+      ${leadDash}
+      ${lineD ? `<path class="trend-line" pathLength="1" d="${lineD}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>` : ''}
       ${pointsHtml}
     </svg>
-    <div class="trend-range"><span>${esc(String(first.d).slice(5))}</span><span>${esc(String(last.d).slice(5))}</span></div>
+    ${rangeHtml}
   </div>`;
 }
 
@@ -5293,13 +5318,13 @@ function renderInspector() {
     if (trendEl) {
       const cached = state.historyCache.get(sid);
       if (cached) {
-        trendEl.innerHTML = buildTrendChart(cached, 'score', '评分趋势', 'var(--star)') + buildTrendChart(cached, 'collect', '收藏趋势', 'var(--accent)');
+        trendEl.innerHTML = buildTrendChart(cached, 'score', '评分趋势', 'var(--star)', state.historyDates) + buildTrendChart(cached, 'collect', '收藏趋势', 'var(--accent)', state.historyDates);
         bindTrendHover(trendEl);
       } else {
         ensureHistoryFor(sid).then(data => {
           const el = $('#detail-trend');
           if (el && state.selectedSid === sid && state.detailTab === 'overview') {
-            el.innerHTML = buildTrendChart(data, 'score', '评分趋势', 'var(--star)') + buildTrendChart(data, 'collect', '收藏趋势', 'var(--accent)');
+            el.innerHTML = buildTrendChart(data, 'score', '评分趋势', 'var(--star)', state.historyDates) + buildTrendChart(data, 'collect', '收藏趋势', 'var(--accent)', state.historyDates);
             bindTrendHover(el);
           }
         });
