@@ -2537,64 +2537,47 @@ body[data-theme="light"] .rank-role-tag:hover { color: #256fe8; }
    v4.7.2 — animated neon search focus ring + light toast theme
    ============================================================ */
 body {
-  --search-ring-gradient: linear-gradient(100deg, #2f7dff 0%, #8a5cff 25%, #ff3d9a 50%, #8a5cff 75%, #2f7dff 100%);
+  --search-ring-1: #2f7dff;
+  --search-ring-2: #8a5cff;
+  --search-ring-3: #ff3d9a;
 }
 body[data-theme="light"] {
-  --search-ring-gradient: linear-gradient(100deg, #1f6fe0 0%, #6a4be8 25%, #e0247f 50%, #6a4be8 75%, #1f6fe0 100%);
+  --search-ring-1: #1f6fe0;
+  --search-ring-2: #4a3fd0;
+  --search-ring-3: #d61c7c;
 }
-/* One full 3W tile is shifted by the end of the loop (offset = (W - 3W) * 150% = -3W),
-   so the last frame is pixel-identical to the first frame: no jump, no skipped frame. */
-@keyframes searchNeonShift {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 150% 50%; }
-}
-/* Ring is a 1.5px padding ring cut out with a content-box mask, layered above every
-   child so it can never be covered by a child background. Hover and focus use the
-   same 1.5px ring, and its outer edge sits exactly on the original border box line.
-   Using padding (not border-width) keeps the 1.5px thickness from being floored to
-   1px by Chromium's border snapping. */
-.global-search.search-combo::after,
-.global-search.local-search::after {
-  content: '';
+/* The 1.5px neon ring is an inline SVG stroke rather than a CSS mask: an SVG stroke
+   has a mathematically uniform 1.5px width on straight edges and rounded corners
+   at every DPI, and sits exactly on the original border box line. */
+.search-neon-ring {
   position: absolute;
-  box-sizing: border-box;
-  padding: 1.5px;
-  background-image: var(--search-ring-gradient);
-  background-size: 300% 100%;
-  background-repeat: repeat;
-  background-origin: border-box;
-  background-clip: border-box;
-  background-position: 0% 50%;
-  animation: searchNeonShift 3.4s linear infinite;
-  animation-play-state: paused;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity .16s ease;
+  display: block;
   pointer-events: none;
   z-index: 8;
+  overflow: visible;
+  opacity: 0;
+  transition: opacity .16s ease;
 }
-/* combo wrapper has a 1px border: -1px puts the gradient ring over that exact border box */
-.global-search.search-combo::after {
-  inset: -1px;
-  border-radius: 0 12px 0 12px;
+.global-search.search-combo > .search-neon-ring {
+  left: -1px;
+  top: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
 }
-/* schedule / plan search input is 34px high with a 1px border: cover the same box */
-.global-search.local-search::after {
+.global-search.local-search > .search-neon-ring {
   left: 0;
-  right: 0;
   top: 0;
+  width: 100%;
   height: 34px;
-  border-radius: 0 12px 0 12px;
 }
-.global-search.search-combo:hover::after,
-.global-search.search-combo:focus-within::after,
-.global-search.local-search:hover::after,
-.global-search.local-search:focus-within::after {
+.search-neon-ring .rs-1 { stop-color: var(--search-ring-1); }
+.search-neon-ring .rs-2 { stop-color: var(--search-ring-2); }
+.search-neon-ring .rs-3 { stop-color: var(--search-ring-3); }
+.global-search.search-combo:hover > .search-neon-ring,
+.global-search.search-combo:focus-within > .search-neon-ring,
+.global-search.local-search:hover > .search-neon-ring,
+.global-search.local-search:focus-within > .search-neon-ring {
   opacity: 1;
-  animation-play-state: running;
 }
 .global-search.local-search .search-input:hover,
 .global-search.local-search .search-input:focus,
@@ -5514,6 +5497,71 @@ function setSearchMode(next) {
   }
 }
 
+const SEARCH_RING_STROKE = 1.5;
+const SEARCH_RING_RADIUS = 12;
+let searchRingsInited = false;
+function searchRingPath(w, h) {
+  const m = SEARCH_RING_STROKE / 2;
+  const rOuter = Math.min(SEARCH_RING_RADIUS, w / 2, h / 2);
+  const r = Math.max(0, rOuter - m);
+  const xL = m, xR = w - m, yT = m, yB = h - m;
+  const f = n => Math.round(n * 100) / 100;
+  return `M ${f(xL)} ${f(yT)} H ${f(xR - r)} A ${f(r)} ${f(r)} 0 0 1 ${f(xR)} ${f(yT + r)} V ${f(yB)} H ${f(xL + r)} A ${f(r)} ${f(r)} 0 0 1 ${f(xL)} ${f(yB - r)} Z`;
+}
+function initSearchRings() {
+  if (searchRingsInited) return;
+  const wraps = Array.from(document.querySelectorAll('.global-search.search-combo, .global-search.local-search'));
+  if (!wraps.length) return;
+  searchRingsInited = true;
+  const NS = 'http://www.w3.org/2000/svg';
+  const syncFns = [];
+  wraps.forEach((wrap, idx) => {
+    if (wrap.querySelector(':scope > .search-neon-ring')) return;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'search-neon-ring');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const gid = 'search-neon-ring-grad-' + idx;
+    svg.innerHTML = `<defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="300" y2="0" spreadMethod="repeat"><stop offset="0" class="rs-1"/><stop offset="0.25" class="rs-2"/><stop offset="0.5" class="rs-3"/><stop offset="0.75" class="rs-2"/><stop offset="1" class="rs-1"/></linearGradient></defs><path fill="none" stroke="url(#${gid})" stroke-width="${SEARCH_RING_STROKE}" stroke-linejoin="round"/>`;
+    wrap.appendChild(svg);
+    const path = svg.querySelector('path');
+    const grad = svg.querySelector('linearGradient');
+    const anim = document.createElementNS(NS, 'animateTransform');
+    anim.setAttribute('attributeName', 'gradientTransform');
+    anim.setAttribute('type', 'translate');
+    anim.setAttribute('dur', '3.4s');
+    anim.setAttribute('repeatCount', 'indefinite');
+    grad.appendChild(anim);
+    const sync = () => {
+      const w = Math.max(2, wrap.offsetWidth);
+      const h = Math.max(2, wrap.offsetHeight || 34);
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      path.setAttribute('d', searchRingPath(w, h));
+      grad.setAttribute('x2', String(w));
+      anim.setAttribute('from', `${-w} 0`);
+      anim.setAttribute('to', '0 0');
+    };
+    sync();
+    try { svg.pauseAnimations(); svg.setCurrentTime(0); } catch (e) {}
+    const activate = () => { try { svg.unpauseAnimations(); } catch (e) {} };
+    const syncActive = () => {
+      if (wrap.matches(':hover') || wrap.matches(':focus-within')) activate();
+      else { try { svg.pauseAnimations(); } catch (e) {} }
+    };
+    wrap.addEventListener('pointerenter', activate);
+    wrap.addEventListener('pointerleave', () => setTimeout(syncActive, 0));
+    wrap.addEventListener('focusin', activate);
+    wrap.addEventListener('focusout', () => setTimeout(syncActive, 0));
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(sync);
+      ro.observe(wrap);
+      wrap._searchRingRO = ro;
+    }
+    syncFns.push(sync);
+  });
+  window.addEventListener('resize', () => syncFns.forEach(fn => fn()));
+}
+
 let staffVaTimer = 0;
 let staffVaSeq = 0;
 const staffVaCache = new Map();
@@ -6942,6 +6990,7 @@ async function init() {
   state.searchMode = getSearchModeMeta(localStorage.getItem('al47_search_mode')).id;
   applySearchModeUI();
   bindEvents();
+  initSearchRings();
   positionNavGlider('rank', false);
   setTimeout(() => positionNavGlider(state.module, false), 80);
   syncFilterInputs();
