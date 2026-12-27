@@ -1044,18 +1044,127 @@ def _load_staff_va_index():
         cached["characters"] = detail.get("characters") or {}
         return entries, cached["characters"]
 
-def search_staff_va_entries(query, mode="both", limit=10, pid=None):
+# ---------- 角色声优类型索引（主角 / 配角 / 客串 / 其他），来自 detail_extra.career_va ----------
+_CAST_ROLE_INDEX_CACHE = {"key": None, "by_pid": {}}
+_CAST_ROLE_INDEX_LOCK = threading.Lock()
+CAST_ROLE_LABELS = (("1", "主角"), ("2", "配角"), ("3", "客串"), ("0", "其他"))
+CAST_ROLE_LABEL_TO_KEY = {"主角": "1", "配角": "2", "客串": "3", "其他": "0"}
+
+def _norm_cast_role(rt):
+    try:
+        t = int(rt)
+    except (TypeError, ValueError):
+        t = 0
+    return str(t) if t in (1, 2, 3) else "0"
+
+def _load_cast_role_index():
+    try:
+        st = os.stat(DETAIL_EXTRA_FILE)
+    except OSError:
+        return {}
+    key = (st.st_mtime, st.st_size)
+    cached = _CAST_ROLE_INDEX_CACHE
+    if cached["key"] == key:
+        return cached["by_pid"]
+    with _CAST_ROLE_INDEX_LOCK:
+        if cached["key"] == key:
+            return cached["by_pid"]
+        by_pid = {}
+        try:
+            detail_extra = load_detail_extra_cached()
+            career_va = detail_extra.get("career_va") or {}
+            for pid, arr in career_va.items():
+                if not isinstance(arr, (list, tuple)):
+                    continue
+                rec = {}
+                for entry in arr:
+                    if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+                        continue
+                    sid = str(entry[0])
+                    cid = str(entry[1]) if entry[1] is not None else ""
+                    if not cid:
+                        continue
+                    rk = _norm_cast_role(entry[2] if len(entry) > 2 else None)
+                    rec.setdefault(sid, {})[cid] = rk
+                if rec:
+                    by_pid[str(pid)] = rec
+        except Exception:
+            by_pid = {}
+        cached["key"] = key
+        cached["by_pid"] = by_pid
+        return by_pid
+
+def _role_values(val):
+    if val is None:
+        return []
+    if isinstance(val, (list, tuple, set)):
+        return [str(x).strip() for x in val if str(x).strip()]
+    s = str(val).strip()
+    return [s] if s else []
+
+def _staff_facets(staff_map):
+    counts = {}
+    for pos in (staff_map or {}).values():
+        for p in _role_values(pos):
+            counts[p] = counts.get(p, 0) + 1
+    items = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [{"key": p, "label": p, "count": c} for p, c in items]
+
+def _cast_facets(pid, va_map, role_by_pid):
+    va_map = va_map or {}
+    rec = role_by_pid.get(pid, {})
+    counts = {}
+    for sid, val in va_map.items():
+        seen = set()
+        rec_sid = rec.get(sid, {})
+        for cid in _role_values(val):
+            rk = rec_sid.get(cid, "0")
+            if rk not in seen:
+                seen.add(rk)
+                counts[rk] = counts.get(rk, 0) + 1
+    return [{"key": k, "label": label, "count": counts[k]}
+            for k, label in CAST_ROLE_LABELS if counts.get(k)]
+
+def _facet_filtered_sids(entry, mode, facet_key, role_by_pid):
+    if not facet_key:
+        return None
+    if mode == "staff":
+        out = []
+        for sid, pos in (entry[3] or {}).items():
+            if facet_key in _role_values(pos):
+                out.append(sid)
+        return tuple(out)
+    if mode == "cast":
+        pid = entry[0]
+        rec = role_by_pid.get(pid, {})
+        out = []
+        for sid, val in (entry[4] or {}).items():
+            rec_sid = rec.get(sid, {})
+            if any(rec_sid.get(cid, "0") == facet_key for cid in _role_values(val)):
+                out.append(sid)
+        return tuple(out)
+    return None
+
+def search_staff_va_entries(query, mode="both", limit=10, pid=None, facet=None):
     raw = str(query or "").strip()
     mode = str(mode or "both").lower()
     if mode not in ("staff", "cast", "both"):
         mode = "both"
     pid_filter = "" if pid is None else str(pid).strip()
-    empty = {"success": True, "query": raw, "mode": mode, "subject_ids": [], "persons": [], "subject_roles": {}}
+    facet_raw = "" if facet is None else str(facet).strip()
+    if mode == "staff" and facet_raw:
+        facet_key = facet_raw
+    elif mode == "cast" and facet_raw:
+        facet_key = CAST_ROLE_LABEL_TO_KEY.get(facet_raw, _norm_cast_role(facet_raw))
+    else:
+        facet_key = ""
+    empty = {"success": True, "query": raw, "mode": mode, "facet": facet_key, "subject_ids": [], "persons": [], "subject_roles": {}}
     if not raw and not pid_filter:
         return empty
     tokens = [t for t in raw.lower().split() if t] if raw else []
     q_compact = "".join(tokens)
     entries, char_names = _load_staff_va_index()
+    role_by_pid = _load_cast_role_index() if mode in ("cast", "both") else {}
     matched = []
     for entry in entries:
         pid, name, name_l, staff_map, va_map, is_staff, is_va, all_sids = entry
@@ -1077,6 +1186,13 @@ def search_staff_va_entries(query, mode="both", limit=10, pid=None):
             if not all_sids:
                 continue
             sids = all_sids
+        if facet_key and mode in ("staff", "cast"):
+            fsids = _facet_filtered_sids(entry, mode, facet_key, role_by_pid)
+            if fsids is None:
+                fsids = sids
+            if not fsids:
+                continue
+            sids = fsids
         if pid_filter:
             tier = 0
         elif raw and (name_l == raw.lower() or name_l.replace(" ", "") == q_compact):
@@ -1099,26 +1215,37 @@ def search_staff_va_entries(query, mode="both", limit=10, pid=None):
     if mode in ("staff", "both"):
         for m in chosen:
             for sid, pos in m[9].items():
+                vals = _role_values(pos)
+                if facet_key:
+                    if facet_key not in vals:
+                        continue
+                    vals = [facet_key]
                 roles = subject_roles.get(sid)
                 if roles is None:
                     roles = subject_roles[sid] = {}
                 arr = roles.get("positions")
                 if arr is None:
                     arr = roles["positions"] = []
-                vals = [pos] if isinstance(pos, str) else pos
                 for val in vals:
                     if val and val not in arr:
                         arr.append(val)
     if mode in ("cast", "both"):
         for m in chosen:
+            pid = m[4]
+            rec = role_by_pid.get(pid, {}) if facet_key else {}
             for sid, cids in m[10].items():
+                vals = _role_values(cids)
+                if facet_key:
+                    rec_sid = rec.get(sid, {})
+                    vals = [cid for cid in vals if rec_sid.get(cid, "0") == facet_key]
+                    if not vals:
+                        continue
                 roles = subject_roles.get(sid)
                 if roles is None:
                     roles = subject_roles[sid] = {}
                 arr = roles.get("characters")
                 if arr is None:
                     arr = roles["characters"] = []
-                vals = [cids] if isinstance(cids, str) else cids
                 for cid in vals:
                     if cid and not any(x[0] == cid for x in arr):
                         arr.append([cid, char_names.get(cid) or "未知角色"])
@@ -1135,7 +1262,13 @@ def search_staff_va_entries(query, mode="both", limit=10, pid=None):
         lim = 10
     person_hits = []
     for m in matched[:lim]:
-        _, _, _, _, pid, name, sids, is_staff, is_va, _, _ = m
+        _, _, _, _, pid, name, sids, is_staff, is_va, staff_map, va_map = m
+        if mode == "staff":
+            facets = _staff_facets(staff_map)
+        elif mode == "cast":
+            facets = _cast_facets(pid, va_map, role_by_pid)
+        else:
+            facets = []
         person_hits.append({
             "pid": pid,
             "name": name,
@@ -1143,8 +1276,9 @@ def search_staff_va_entries(query, mode="both", limit=10, pid=None):
             "staff": is_staff,
             "va": is_va,
             "sids": list(sids),
+            "facets": facets,
         })
-    return {"success": True, "query": raw, "mode": mode, "subject_ids": sorted(union), "persons": person_hits, "subject_roles": subject_roles}
+    return {"success": True, "query": raw, "mode": mode, "facet": facet_key, "subject_ids": sorted(union), "persons": person_hits, "subject_roles": subject_roles}
 
 def load_user_watched():
     try:
@@ -3012,14 +3146,18 @@ class Api:
     def preload_staff_va_index(self):
         try:
             _load_staff_va_index()
+            try:
+                _load_cast_role_index()
+            except Exception:
+                pass
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    # 标题栏搜索：按制作人员(staff) / 声优(cast)名称匹配作品，并附带职位 / 出演角色
-    def search_staff_va(self, query, mode="both", limit=10, pid=None):
+    # 标题栏搜索：按制作人员(staff) / 声优(cast)名称匹配作品，并附带职位 / 出演角色与细分 facets
+    def search_staff_va(self, query, mode="both", limit=10, pid=None, facet=None):
         try:
-            return search_staff_va_entries(query, mode, limit, pid)
+            return search_staff_va_entries(query, mode, limit, pid, facet)
         except Exception as e:
             return {"success": False, "error": str(e)}
 

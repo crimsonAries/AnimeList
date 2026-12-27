@@ -2404,6 +2404,125 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
   vertical-align: 1px;
   opacity: .88;
 }
+/* Fine-grained person search: right chevron + floating facet submenu.
+   Corners follow the app-wide "top-right + bottom-left" radius system. */
+.search-hit-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-self: end;
+  min-width: 0;
+}
+.search-facet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  margin: -2px -4px -2px 0;
+  border: 1px solid transparent;
+  border-radius: 0 7px 0 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color .16s ease, background .16s ease, border-color .16s ease;
+}
+.search-facet-btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 0 auto;
+}
+.search-facet-btn:hover,
+.search-facet-btn:focus-visible {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--cyan) 55%, transparent);
+  background: linear-gradient(135deg, rgba(75, 155, 255, .2), rgba(255, 61, 154, .16));
+  outline: none;
+}
+body[data-theme="light"] .search-facet-btn:hover,
+body[data-theme="light"] .search-facet-btn:focus-visible {
+  border-color: rgba(52, 116, 235, .45);
+  background: linear-gradient(135deg, rgba(75, 155, 255, .2), rgba(255, 61, 154, .14));
+}
+.search-facet-menu {
+  position: fixed;
+  z-index: 130;
+  min-width: 176px;
+  max-width: 260px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 0 12px 0 12px;
+  box-shadow: var(--shadow);
+  animation: facetIn .14s var(--ease-out) both;
+}
+.search-facet-menu.hidden { display: none; }
+@keyframes facetIn {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.search-facet-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 3px;
+  padding: 5px 8px 6px;
+  border-bottom: 1px solid var(--v-soft-line);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.search-facet-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search-facet-sub {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+.search-facet-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 0 7px 0 7px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+.search-facet-item:hover,
+.search-facet-item:focus-visible {
+  background: linear-gradient(90deg, rgba(75, 155, 255, .18), rgba(255, 61, 154, .12));
+  outline: none;
+}
+.search-facet-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-facet-count {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .search-facet-menu { animation: none; }
+}
 
 /* ============================================================
    v4.7.1 — search combo / role tags / schedule & plan polish
@@ -2983,7 +3102,7 @@ const api = {
   getLocalDataRaw() { return window.pywebview.api.get_local_data(false); },
   getAnimeDetail(id) { return window.pywebview.api.get_anime_detail(id); },
   getPersonCareers(pid) { return window.pywebview.api.get_person_careers(pid); },
-  searchStaffVa(query, mode, limit, pid) { return window.pywebview.api.search_staff_va(query, mode, limit, pid); },
+  searchStaffVa(query, mode, limit, pid, facet) { return window.pywebview.api.search_staff_va(query, mode, limit, pid, facet); },
   preloadStaffVaIndex() { return window.pywebview.api.preload_staff_va_index(); },
   openUrl(url) { return window.pywebview.api.open_url(url); },
   updateLocalData() { return window.pywebview.api.update_local_data(); },
@@ -3108,7 +3227,7 @@ const state = {
   searchTagSeq: 0,
   globalQuery: '',
   searchMode: 'title',
-  staffVa: { query: '', mode: '', subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: '', error: '' },
+  staffVa: { query: '', mode: '', subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: '', facetKey: '', facetLabel: '', loading: false, error: '' },
   expandedQuarter: null,
   expandedYear: null,
   expandedInit: {},
@@ -3745,7 +3864,7 @@ function renderChips() {
     const text = String(tag.text || '').trim();
     if (!text) continue;
     const label = getSearchModeMeta(tag.mode).label;
-    chips.push(`<span class="chip search-chip"><button type="button" class="chip-edit" data-edit-search="${esc(tag.id)}" title="点击编辑">${esc(label)} <b>${esc(text)}</b></button><button type="button" class="chip-x" data-remove-search="${esc(tag.id)}" title="移除" aria-label="移除">×</button></span>`);
+    chips.push(`<span class="chip search-chip"><button type="button" class="chip-edit" data-edit-search="${esc(tag.id)}" title="点击编辑">${esc(label)} <b>${esc(searchTagValueText(tag))}</b></button><button type="button" class="chip-x" data-remove-search="${esc(tag.id)}" title="移除" aria-label="移除">×</button></span>`);
   }
   if (state.searchEditingId == null) {
     const draft = String(state.globalQuery || '').trim();
@@ -3821,7 +3940,7 @@ function renderFilterSummary() {
   const searchParts = [];
   for (const tag of state.searchTags) {
     const text = String(tag.text || '').trim();
-    if (text) searchParts.push(`${getSearchModeMeta(tag.mode).label} ${text}`);
+    if (text) searchParts.push(`${getSearchModeMeta(tag.mode).label} ${searchTagValueText(tag)}`);
   }
   if (state.searchEditingId == null) {
     const draft = String(state.globalQuery || '').trim();
@@ -4000,6 +4119,13 @@ function activeSearchTagText(tag) {
   return String(tag && tag.text || '').trim();
 }
 
+function searchTagValueText(tag) {
+  const base = activeSearchTagText(tag);
+  if (!base) return '';
+  const facet = String(tag && tag.facetLabel || '').trim();
+  return facet ? `${base}（${facet}）` : base;
+}
+
 function activeSearchCount() {
   let n = 0;
   for (const tag of state.searchTags) {
@@ -4013,7 +4139,7 @@ function hasActiveSearch() {
   return activeSearchCount() > 0;
 }
 
-function matchesSearchCondition(item, mode, text, result) {
+function matchesSearchCondition(item, mode, text, result, facetKey) {
   const raw = String(text || '').trim();
   if (!raw) return true;
   if (mode === 'title') {
@@ -4021,18 +4147,20 @@ function matchesSearchCondition(item, mode, text, result) {
   }
   const sv = result;
   const sid = String(item.subject_id);
-  return !!(sv && sv.query === raw && sv.mode === mode && sv.subjectIds && sv.subjectIds.has(sid));
+  return !!(sv && sv.query === raw && sv.mode === mode
+    && String(sv.facetKey || '') === String(facetKey || '')
+    && sv.subjectIds && sv.subjectIds.has(sid));
 }
 
 function matchesActiveSearch(item) {
   for (const tag of state.searchTags) {
     const text = activeSearchTagText(tag);
     if (!text) continue;
-    if (!matchesSearchCondition(item, tag.mode, text, tag.result)) return false;
+    if (!matchesSearchCondition(item, tag.mode, text, tag.result, tag.facetKey)) return false;
   }
   if (state.searchEditingId == null) {
     const draft = String(state.globalQuery || '').trim();
-    if (draft && !matchesSearchCondition(item, state.searchMode, draft, state.staffVa)) return false;
+    if (draft && !matchesSearchCondition(item, state.searchMode, draft, state.staffVa, state.staffVa && state.staffVa.facetKey)) return false;
   }
   return true;
 }
@@ -5715,6 +5843,8 @@ function setSearchMode(next) {
   if (editingTag) {
     editingTag.mode = m.id;
     editingTag.pinnedPid = '';
+    editingTag.facetKey = '';
+    editingTag.facetLabel = '';
     editingTag.result = blankStaffVa();
   }
   resetStaffVaSearch();
@@ -5804,7 +5934,7 @@ let staffVaSeq = 0;
 const staffVaCache = new Map();
 
 function blankStaffVa() {
-  return { query: '', mode: '', subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: '', error: '' };
+  return { query: '', mode: '', subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: '', facetKey: '', facetLabel: '', loading: false, error: '' };
 }
 
 function cloneStaffVaResult(sv) {
@@ -5816,22 +5946,33 @@ function cloneStaffVaResult(sv) {
     persons: Array.isArray(s.persons) ? s.persons.slice() : [],
     subjectRoles: (s.subjectRoles && typeof s.subjectRoles === 'object') ? s.subjectRoles : {},
     pinnedPid: String(s.pinnedPid || ''),
+    facetKey: String(s.facetKey || ''),
+    facetLabel: String(s.facetLabel || ''),
+    loading: !!s.loading,
     error: String(s.error || '')
   };
 }
 
-function makeSearchTag(mode, text, pinnedPid, result) {
+function makeSearchTag(mode, text, pinnedPid, result, facetKey, facetLabel) {
+  const fk = String(facetKey || '');
+  const fl = String(facetLabel || fk || '');
+  const r = cloneStaffVaResult(result);
+  if (fk) { r.facetKey = fk; r.facetLabel = fl; }
   return {
     id: 'st' + (++state.searchTagSeq),
     mode,
     text: String(text || '').trim(),
     pinnedPid: String(pinnedPid || ''),
-    result: cloneStaffVaResult(result)
+    facetKey: fk,
+    facetLabel: fk ? fl : '',
+    result: r
   };
 }
 
-function staffResultFromResponse(res, raw, mode, pinPid) {
+function staffResultFromResponse(res, raw, mode, pinPid, facetKey, facetLabel) {
   const safe = res || {};
+  const fk = String((safe.facet && String(safe.facet)) || facetKey || '');
+  const fl = String(facetLabel || fk || '');
   return {
     query: String(raw || '').trim(),
     mode: mode || state.searchMode,
@@ -5839,6 +5980,9 @@ function staffResultFromResponse(res, raw, mode, pinPid) {
     persons: Array.isArray(safe.persons) ? safe.persons : [],
     subjectRoles: (safe.subject_roles && typeof safe.subject_roles === 'object') ? safe.subject_roles : {},
     pinnedPid: pinPid ? String(pinPid) : '',
+    facetKey: fk,
+    facetLabel: fk ? fl : '',
+    loading: false,
     error: ''
   };
 }
@@ -5852,15 +5996,29 @@ function resetStaffVaSearch() {
 function syncEditingTagFromDraft() {
   const tag = currentEditingSearchTag();
   if (!tag) return;
-  tag.text = String(state.globalQuery || '').trim();
-  tag.mode = state.searchMode;
-  if (state.searchMode === 'title') {
+  const text = String(state.globalQuery || '').trim();
+  const mode = state.searchMode;
+  const sv = state.staffVa;
+  const matched = !!(sv && sv.query === text && sv.mode === mode && text);
+  tag.text = text;
+  tag.mode = mode;
+  if (mode === 'title') {
     tag.pinnedPid = '';
+    tag.facetKey = '';
+    tag.facetLabel = '';
     tag.result = blankStaffVa();
   } else {
-    const ready = !!(state.staffVa && state.staffVa.query === tag.text && state.staffVa.mode === tag.mode);
-    tag.result = cloneStaffVaResult(state.staffVa);
-    tag.pinnedPid = ready ? String(state.staffVa.pinnedPid || '') : '';
+    tag.result = cloneStaffVaResult(sv);
+    if (matched) {
+      tag.pinnedPid = String(sv.pinnedPid || '');
+      tag.facetKey = String(sv.facetKey || '');
+      tag.facetLabel = String(sv.facetLabel || tag.facetKey || '');
+    } else {
+      // Manual typing changed the person text: subtype no longer applies.
+      tag.pinnedPid = '';
+      tag.facetKey = '';
+      tag.facetLabel = '';
+    }
   }
 }
 
@@ -5870,8 +6028,8 @@ function staffVaRoleLabel(p, mode) {
   return [p && p.staff ? '制作' : '', p && p.va ? '声优' : ''].filter(Boolean).join(' / ');
 }
 
-function applyStaffVaResult(raw, res, mode, pinPid) {
-  state.staffVa = staffResultFromResponse(res, raw, mode, pinPid);
+function applyStaffVaResult(raw, res, mode, pinPid, facetKey, facetLabel) {
+  state.staffVa = staffResultFromResponse(res, raw, mode, pinPid, facetKey, facetLabel);
   syncEditingTagFromDraft();
 }
 
@@ -5884,12 +6042,17 @@ function scheduleStaffVaSearch(raw, delay, opts) {
   if (mode === 'title') { resetStaffVaSearch(); syncEditingTagFromDraft(); return; }
   const q = String(raw || '').trim();
   const pinPid = opts && opts.pid ? String(opts.pid) : '';
+  const facetKey = opts && opts.facetKey ? String(opts.facetKey) : '';
+  const facetLabel = opts && opts.facetLabel ? String(opts.facetLabel) : facetKey;
   clearTimeout(staffVaTimer);
   if (!q && !pinPid) { resetStaffVaSearch(); syncEditingTagFromDraft(); return; }
-  if (!pinPid && state.staffVa.query === q && state.staffVa.mode === mode && !state.staffVa.pinnedPid && !state.staffVa.error) return;
-  const cacheKey = `${mode}|${q.toLowerCase()}|${pinPid}`;
+  if (state.staffVa.query === q && state.staffVa.mode === mode
+      && String(state.staffVa.pinnedPid || '') === pinPid
+      && String(state.staffVa.facetKey || '') === facetKey
+      && !state.staffVa.loading && !state.staffVa.error) return;
+  const cacheKey = `${mode}|${q.toLowerCase()}|${pinPid}|${facetKey}`;
   if (staffVaCache.has(cacheKey)) {
-    applyStaffVaResult(q, staffVaCache.get(cacheKey), mode, pinPid);
+    applyStaffVaResult(q, staffVaCache.get(cacheKey), mode, pinPid, facetKey, facetLabel);
     if (state.module === 'rank' && currentDraftMatchesSearch(q, mode)) renderRanking();
     refreshSearchDropdownIfOpen();
     return;
@@ -5900,16 +6063,16 @@ function scheduleStaffVaSearch(raw, delay, opts) {
     let res = null;
     try {
       if (typeof api.searchStaffVa !== 'function') throw new Error('unsupported');
-      res = await api.searchStaffVa(q, mode, 10, pinPid || undefined);
+      res = await api.searchStaffVa(q, mode, 10, pinPid || undefined, facetKey || undefined);
       if (seq !== staffVaSeq) return;
       if (res && res.success === false) throw new Error(res.error || '搜索失败');
       const safe = res || {};
       staffVaCache.set(cacheKey, safe);
-      if (staffVaCache.size > 60) staffVaCache.delete(staffVaCache.keys().next().value);
-      applyStaffVaResult(q, safe, mode, pinPid);
+      if (staffVaCache.size > 100) staffVaCache.delete(staffVaCache.keys().next().value);
+      applyStaffVaResult(q, safe, mode, pinPid, facetKey, facetLabel);
     } catch (e) {
       if (seq !== staffVaSeq) return;
-      state.staffVa = { ...blankStaffVa(), query: q, mode, pinnedPid: pinPid, error: String(e && e.message || e) };
+      state.staffVa = { ...blankStaffVa(), query: q, mode, pinnedPid: pinPid, facetKey, facetLabel, error: String(e && e.message || e) };
       syncEditingTagFromDraft();
     }
     if (state.module === 'rank' && currentDraftMatchesSearch(q, mode)) renderRanking();
@@ -5925,7 +6088,10 @@ function tagNeedsStaffResult(tag) {
   const text = activeSearchTagText(tag);
   if (!text) return false;
   const sv = tag.result;
-  return !(sv && sv.query === text && sv.mode === tag.mode && String(sv.pinnedPid || '') === String(tag.pinnedPid || '') && !sv.error);
+  return !(sv && sv.query === text && sv.mode === tag.mode
+    && String(sv.pinnedPid || '') === String(tag.pinnedPid || '')
+    && String(sv.facetKey || '') === String(tag.facetKey || '')
+    && !sv.loading && !sv.error);
 }
 
 function ensureTagStaffResult(tag, force) {
@@ -5934,11 +6100,13 @@ function ensureTagStaffResult(tag, force) {
   if (!text) return;
   const mode = tag.mode;
   const pid = String(tag.pinnedPid || '');
+  const facetKey = String(tag.facetKey || '');
+  const facetLabel = String(tag.facetLabel || facetKey || '');
   const ready = !tagNeedsStaffResult(tag);
   if (ready && !force) return;
-  const cacheKey = `${mode}|${text.toLowerCase()}|${pid}`;
+  const cacheKey = `${mode}|${text.toLowerCase()}|${pid}|${facetKey}`;
   if (staffVaCache.has(cacheKey)) {
-    tag.result = staffResultFromResponse(staffVaCache.get(cacheKey), text, mode, pid);
+    tag.result = staffResultFromResponse(staffVaCache.get(cacheKey), text, mode, pid, facetKey, facetLabel);
     if (currentEditingSearchTag() === tag) {
       state.staffVa = cloneStaffVaResult(tag.result);
       refreshSearchDropdownIfOpen();
@@ -5949,15 +6117,16 @@ function ensureTagStaffResult(tag, force) {
   const token = (tag._fetchToken = (tag._fetchToken || 0) + 1);
   if (!ready) tag.result = blankStaffVa();
   if (typeof api.searchStaffVa !== 'function') return;
-  api.searchStaffVa(text, mode, 10, pid || undefined).then(res => {
+  api.searchStaffVa(text, mode, 10, pid || undefined, facetKey || undefined).then(res => {
     if (tag._fetchToken !== token) return;
     if (!state.searchTags.includes(tag)) return;
     if (res && res.success === false) throw new Error(res.error || '搜索失败');
     const safe = res || {};
     staffVaCache.set(cacheKey, safe);
-    if (staffVaCache.size > 60) staffVaCache.delete(staffVaCache.keys().next().value);
-    if (tag.mode === mode && activeSearchTagText(tag) === text) {
-      tag.result = staffResultFromResponse(safe, text, mode, pid);
+    if (staffVaCache.size > 100) staffVaCache.delete(staffVaCache.keys().next().value);
+    if (tag.mode === mode && activeSearchTagText(tag) === text
+        && String(tag.pinnedPid || '') === pid && String(tag.facetKey || '') === facetKey) {
+      tag.result = staffResultFromResponse(safe, text, mode, pid, facetKey, facetLabel);
       if (currentEditingSearchTag() === tag && String(state.globalQuery || '').trim() === text && state.searchMode === mode) {
         state.staffVa = cloneStaffVaResult(tag.result);
       }
@@ -5968,7 +6137,7 @@ function ensureTagStaffResult(tag, force) {
     if (tag._fetchToken !== token) return;
     if (!state.searchTags.includes(tag)) return;
     if (tag.mode === mode && activeSearchTagText(tag) === text) {
-      tag.result = { ...blankStaffVa(), query: text, mode, pinnedPid: pid, error: String(e && e.message || e) };
+      tag.result = { ...blankStaffVa(), query: text, mode, pinnedPid: pid, facetKey, facetLabel, error: String(e && e.message || e) };
     }
     if (state.module === 'rank') renderRanking();
     refreshSearchDropdownIfOpen();
@@ -6008,6 +6177,8 @@ function commitSearchInput(opts) {
         editingTag.mode = getSearchModeMeta(backup.mode).id;
         editingTag.text = String(backup.text || '').trim();
         editingTag.pinnedPid = String(backup.pinnedPid || '');
+        editingTag.facetKey = String(backup.facetKey || '');
+        editingTag.facetLabel = String(backup.facetLabel || backup.facetKey || '');
         editingTag.result = cloneStaffVaResult(backup.result);
         state.searchMode = editingTag.mode;
         try { localStorage.setItem('al47_search_mode', state.searchMode); } catch (e) {}
@@ -6029,7 +6200,14 @@ function commitSearchInput(opts) {
     }
   } else if (text) {
     const low = text.toLowerCase();
-    const dup = state.searchTags.find(t => t.mode === mode && activeSearchTagText(t).toLowerCase() === low);
+    const svReady = !!(state.staffVa && state.staffVa.query === text && state.staffVa.mode === mode);
+    const pinPid = (mode !== 'title' && svReady) ? String(state.staffVa.pinnedPid || '') : '';
+    const facetKey = (mode !== 'title' && svReady) ? String(state.staffVa.facetKey || '') : '';
+    const facetLabel = facetKey ? String(state.staffVa.facetLabel || facetKey) : '';
+    const resultSnap = (mode !== 'title' && svReady) ? state.staffVa : blankStaffVa();
+    const dup = state.searchTags.find(t => t.mode === mode
+      && activeSearchTagText(t).toLowerCase() === low
+      && String(t.facetKey || '') === facetKey);
     if (dup) {
       clearSearchDraftFields();
       toast('该搜索标签已存在', 'info');
@@ -6037,10 +6215,7 @@ function commitSearchInput(opts) {
       else if (state.module !== 'rank') renderChips();
       return null;
     }
-    const svReady = !!(state.staffVa && state.staffVa.query === text && state.staffVa.mode === mode);
-    const pinPid = (mode !== 'title' && svReady) ? String(state.staffVa.pinnedPid || '') : '';
-    const resultSnap = (mode !== 'title' && svReady) ? state.staffVa : blankStaffVa();
-    const tag = makeSearchTag(mode, text, pinPid, resultSnap);
+    const tag = makeSearchTag(mode, text, pinPid, resultSnap, facetKey, facetLabel);
     state.searchTags.push(tag);
     clearSearchDraftFields();
     state.groupExpandAll = true;
@@ -6081,7 +6256,7 @@ function startEditingSearchTag(id) {
   }
   const tag = state.searchTags.find(t => t.id === id);
   if (!tag) return;
-  state.searchEditBackup = { mode: tag.mode, text: tag.text, pinnedPid: tag.pinnedPid, result: cloneStaffVaResult(tag.result) };
+  state.searchEditBackup = { mode: tag.mode, text: tag.text, pinnedPid: tag.pinnedPid, facetKey: tag.facetKey || '', facetLabel: tag.facetLabel || '', result: cloneStaffVaResult(tag.result) };
   state.searchEditingId = tag.id;
   state.searchMode = getSearchModeMeta(tag.mode).id;
   try { localStorage.setItem('al47_search_mode', state.searchMode); } catch (e) {}
@@ -6097,7 +6272,12 @@ function startEditingSearchTag(id) {
   state.staffVa = tag.mode === 'title' ? blankStaffVa() : cloneStaffVaResult(tag.result);
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
-  if (tag.mode !== 'title' && tagNeedsStaffResult(tag)) scheduleStaffVaSearch(state.globalQuery, 0, tag.pinnedPid ? { pid: tag.pinnedPid } : undefined);
+  if (tag.mode !== 'title' && tagNeedsStaffResult(tag)) {
+    const editOpts = {};
+    if (tag.pinnedPid) editOpts.pid = tag.pinnedPid;
+    if (tag.facetKey) { editOpts.facetKey = tag.facetKey; editOpts.facetLabel = tag.facetLabel || tag.facetKey; }
+    scheduleStaffVaSearch(state.globalQuery, 0, Object.keys(editOpts).length ? editOpts : undefined);
+  }
   if (state.module === 'rank') renderRanking();
   else renderChips();
 }
@@ -6111,6 +6291,7 @@ function refreshSearchDropdownIfOpen() {
 function updateSearchDropdown() {
   const dd = $('#search-dropdown');
   if (!dd) return;
+  closeSearchFacetMenu();
   const raw = state.globalQuery.trim();
   if (!raw) {
     dd.classList.add('hidden');
@@ -6146,7 +6327,12 @@ function updateSearchDropdown() {
       html += `<div class="search-group-label">${esc(meta.label)}</div>`;
       html += persons.slice(0, 10).map(p => {
         const kinds = staffVaRoleLabel(p, mode);
-        return `<div class="search-hit" data-search-pid="${esc(p.pid)}"><span class="search-hit-title">${esc(p.name || '—')}${kinds ? `<span class="search-person-kind">${esc(kinds)}</span>` : ''}</span><span class="search-hit-meta">${fmtInt(p.count)} 部作品</span></div>`;
+        const facetable = (mode === 'staff' || mode === 'cast') && Array.isArray(p.facets) && p.facets.length > 0;
+        const facetHint = mode === 'staff' ? '按职位细分' : '按角色类型细分';
+        const facetBtn = facetable
+          ? `<button type="button" class="search-facet-btn" data-search-facet-btn="${esc(p.pid)}" title="${facetHint}" aria-label="${facetHint}" aria-haspopup="menu">${chevronSvg('right')}</button>`
+          : '';
+        return `<div class="search-hit search-person-hit" data-search-pid="${esc(p.pid)}"><span class="search-hit-title">${esc(p.name || '—')}${kinds ? `<span class="search-person-kind">${esc(kinds)}</span>` : ''}</span><span class="search-hit-right"><span class="search-hit-meta">${fmtInt(p.count)} 部作品</span>${facetBtn}</span></div>`;
       }).join('');
     } else {
       html += `<div class="small-note" style="padding:10px 12px;">本地目录未找到匹配的${esc(meta.label)}</div>`;
@@ -6297,12 +6483,13 @@ function applyPersonSearch(person) {
   if (!name) return;
   const pid = String(person.pid || '');
   const sids = new Set((person.sids || []).map(String));
+  closeSearchFacetMenu();
   state.globalQuery = name;
   const gsi = $('#global-search-input');
   if (gsi) gsi.value = name;
   clearTimeout(staffVaTimer);
   staffVaSeq++;
-  state.staffVa = { query: name, mode, subjectIds: sids, persons: state.staffVa.persons || [], subjectRoles: {}, pinnedPid: pid, error: '' };
+  state.staffVa = { query: name, mode, subjectIds: sids, persons: state.staffVa.persons || [], subjectRoles: {}, pinnedPid: pid, facetKey: '', facetLabel: '', loading: true, error: '' };
   syncEditingTagFromDraft();
   const tag = commitSearchInput({ render: false });
   if (tag && tag.mode !== 'title') ensureTagStaffResult(tag, true);
@@ -6313,6 +6500,159 @@ function applyPersonSearch(person) {
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
   if (gsi) { try { gsi.focus(); } catch (e) {} }
+}
+
+// ---------- Fine-grained person search: role-type / staff-position submenu ----------
+let searchFacetOpen = false;
+let searchFacetPinned = false;
+let searchFacetPid = '';
+let searchFacetHideTimer = 0;
+
+function searchFacetMenuEl() {
+  let el = document.getElementById('search-facet-menu');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'search-facet-menu';
+    el.className = 'search-facet-menu hidden';
+    el.setAttribute('role', 'menu');
+    document.body.appendChild(el);
+    el.addEventListener('mouseenter', cancelSearchFacetClose);
+    el.addEventListener('mouseleave', (e) => {
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      scheduleSearchFacetClose();
+    });
+    // Keep focus in the search input so focusout does not commit the half-typed
+    // query as a tag and dismiss the dropdown before the menu click lands.
+    el.addEventListener('mousedown', (e) => e.preventDefault());
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const item = e.target.closest('[data-search-facet-key]');
+      if (!item) return;
+      const person = findSearchFacetPerson(searchFacetPid);
+      const facet = person && (person.facets || []).find(f => String(f.key) === String(item.dataset.searchFacetKey));
+      if (person && facet) applyPersonFacetSearch(person, facet);
+    });
+  }
+  return el;
+}
+
+function findSearchFacetPerson(pid) {
+  const p = String(pid || '');
+  if (!p) return null;
+  const persons = state.staffVa && Array.isArray(state.staffVa.persons) ? state.staffVa.persons : [];
+  return persons.find(x => String(x.pid) === p) || null;
+}
+
+function cancelSearchFacetClose() {
+  if (searchFacetHideTimer) {
+    clearTimeout(searchFacetHideTimer);
+    searchFacetHideTimer = 0;
+  }
+}
+
+function closeSearchFacetMenu() {
+  cancelSearchFacetClose();
+  const el = document.getElementById('search-facet-menu');
+  if (el) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+  }
+  searchFacetOpen = false;
+  searchFacetPinned = false;
+  searchFacetPid = '';
+}
+
+function scheduleSearchFacetClose() {
+  if (searchFacetPinned) return;
+  cancelSearchFacetClose();
+  searchFacetHideTimer = setTimeout(() => {
+    searchFacetHideTimer = 0;
+    if (searchFacetPinned) return;
+    const el = document.getElementById('search-facet-menu');
+    if (el && el.matches(':hover')) return;
+    if (document.querySelector('#search-dropdown [data-search-facet-btn]:hover')) return;
+    closeSearchFacetMenu();
+  }, 160);
+}
+
+function positionSearchFacetMenu(el, anchor) {
+  const rect = anchor.getBoundingClientRect();
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 800;
+  const gap = 6;
+  const margin = 8;
+  const maxH = Math.max(140, Math.min(360, vh - margin * 2));
+  el.style.maxHeight = maxH + 'px';
+  const w = el.offsetWidth || 180;
+  const h = Math.min(el.scrollHeight || el.offsetHeight || 0, maxH);
+  let left = rect.right + gap;
+  if (left + w > vw - margin) left = rect.left - w - gap;
+  left = Math.max(margin, Math.min(left, vw - margin - w));
+  let top = rect.top - 5;
+  if (top + h > vh - margin) top = vh - margin - h;
+  top = Math.max(margin, top);
+  el.style.left = Math.round(left) + 'px';
+  el.style.top = Math.round(top) + 'px';
+}
+
+function openSearchFacetMenu(anchor, pid, opts) {
+  const person = findSearchFacetPerson(pid);
+  const facets = person && Array.isArray(person.facets) ? person.facets : [];
+  const mode = state.searchMode;
+  if (!person || !facets.length || (mode !== 'staff' && mode !== 'cast')) {
+    closeSearchFacetMenu();
+    return;
+  }
+  const el = searchFacetMenuEl();
+  const pidStr = String(pid);
+  const alreadySame = searchFacetOpen && searchFacetPid === pidStr;
+  if (!alreadySame) {
+    const sub = mode === 'staff' ? '按职位细分' : '按角色类型细分';
+    el.innerHTML = `<div class="search-facet-head"><span class="search-facet-name">${esc(person.name || '')}</span><span class="search-facet-sub">${esc(sub)}</span></div>`
+      + facets.map(f => `<button type="button" class="search-facet-item" role="menuitem" data-search-facet-key="${esc(f.key)}"><span class="search-facet-label">${esc(f.label || f.key)}</span><span class="search-facet-count">${fmtInt(f.count)}</span></button>`).join('');
+    el.scrollTop = 0;
+    searchFacetPid = pidStr;
+    searchFacetPinned = false;
+  }
+  if (opts && opts.pinned) searchFacetPinned = true;
+  searchFacetOpen = true;
+  el.classList.remove('hidden');
+  positionSearchFacetMenu(el, anchor);
+}
+
+function applyPersonFacetSearch(person, facet) {
+  if (!person || !facet) return;
+  const mode = state.searchMode;
+  if (mode !== 'staff' && mode !== 'cast') return;
+  const name = String(person.name || '').trim();
+  const facetKey = String(facet.key == null ? '' : facet.key);
+  if (!name || !facetKey) return;
+  const facetLabel = String(facet.label || facetKey);
+  const pid = String(person.pid || '');
+  closeSearchFacetMenu();
+  state.globalQuery = name;
+  const gsi = $('#global-search-input');
+  if (gsi) gsi.value = name;
+  clearTimeout(staffVaTimer);
+  staffVaSeq++;
+  const prevPersons = state.staffVa && Array.isArray(state.staffVa.persons) ? state.staffVa.persons : [];
+  // Keep the person list for the dropdown; mark loading so the tag's result is
+  // fetched (or reused from cache) with the selected facet.
+  state.staffVa = {
+    query: name, mode,
+    subjectIds: new Set(), persons: prevPersons, subjectRoles: {},
+    pinnedPid: pid, facetKey, facetLabel, loading: true, error: ''
+  };
+  syncEditingTagFromDraft();
+  const tag = commitSearchInput({ render: false });
+  state.groupExpandAll = true;
+  state.groupExpandHidden.clear();
+  if (state.module !== 'rank') switchModule('rank', { instant: true });
+  renderRanking();
+  const dd = $('#search-dropdown');
+  if (dd) dd.classList.add('hidden');
+  if (gsi) { try { gsi.focus(); } catch (e) {} }
+  return tag;
 }
 
 function persistUsername() {
@@ -7345,6 +7685,7 @@ function bindEvents() {
       e.preventDefault();
       if (state.globalQuery.trim() || state.searchEditingId) applyGlobalSearchFilter();
     } else if (e.key === 'Escape') {
+      closeSearchFacetMenu();
       dropdown.classList.add('hidden');
     }
   });
@@ -7362,7 +7703,30 @@ function bindEvents() {
   dropdown.addEventListener('mousedown', (e) => {
     if (e.target.closest('.search-hit, .search-action')) e.preventDefault();
   });
+  // Hovering the right triangle of a person hit opens its facet submenu.
+  dropdown.addEventListener('mouseover', (e) => {
+    const facetBtn = e.target.closest('[data-search-facet-btn]');
+    if (!facetBtn || !dropdown.contains(facetBtn)) return;
+    cancelSearchFacetClose();
+    openSearchFacetMenu(facetBtn, facetBtn.dataset.searchFacetBtn, { pinned: false });
+  });
+  dropdown.addEventListener('mouseout', (e) => {
+    const facetBtn = e.target.closest('[data-search-facet-btn]');
+    if (!facetBtn) return;
+    const to = e.relatedTarget;
+    if (to && (facetBtn.contains(to) || (searchFacetOpen && searchFacetMenuEl().contains(to)))) return;
+    scheduleSearchFacetClose();
+  });
+  dropdown.addEventListener('scroll', () => closeSearchFacetMenu());
+  window.addEventListener('resize', () => closeSearchFacetMenu());
   dropdown.addEventListener('click', (e) => {
+    const facetBtn = e.target.closest('[data-search-facet-btn]');
+    if (facetBtn) {
+      const pid = String(facetBtn.dataset.searchFacetBtn || '');
+      if (searchFacetOpen && searchFacetPinned && searchFacetPid === pid) closeSearchFacetMenu();
+      else { cancelSearchFacetClose(); openSearchFacetMenu(facetBtn, pid, { pinned: true }); }
+      return;
+    }
     const apply = e.target.closest('[data-search-apply]');
     if (apply) { applyGlobalSearchFilter(); return; }
     const personHit = e.target.closest('[data-search-pid]');
@@ -7379,6 +7743,7 @@ function bindEvents() {
     }
   });
   document.addEventListener('click', (e) => {
+    if (!e.target.closest('#search-facet-menu, [data-search-facet-btn]')) closeSearchFacetMenu();
     if (!e.target.closest('.global-search')) dropdown.classList.add('hidden');
   });
 
