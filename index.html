@@ -2426,8 +2426,6 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
       <div id="search-dropdown" class="search-dropdown hidden"></div>
     </div>
     <div class="topbar-right">
-      <input id="username-input" class="top-input" type="text" placeholder="Bangumi 用户名/ID" autocomplete="off" spellcheck="false">
-      <button id="sync-btn" class="btn">同步</button>
       <button id="status-chip" class="status-chip" title="查看数据与任务">准备中</button>
       <button id="theme-toggle-btn" class="btn">浅色</button>
     </div>
@@ -5410,8 +5408,8 @@ async function pollSyncLoop() {
 
 async function runSync() {
   if (state.tasks.sync.running) return;
-  state.username = ($('#username-input').value || '').trim();
   const userInput = $('#data-username-input');
+  state.username = ((userInput && userInput.value) || state.username || '').trim();
   if (userInput && userInput.value !== state.username) userInput.value = state.username;
   if (!state.username) {
     toast('请输入 Bangumi 用户名或 ID', 'error');
@@ -5921,19 +5919,15 @@ function bindEvents() {
   $('#theme-toggle-btn').addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark', true));
   $$('.theme-swatch').forEach(el => el.addEventListener('click', () => applyTheme(el.dataset.themeChoice, true)));
 
-  const topUser = $('#username-input');
   const dataUser = $('#data-username-input');
   const onUsernameInput = (e) => {
     state.username = e.target.value.trim();
-    if (topUser && e.target !== topUser) topUser.value = e.target.value;
-    if (dataUser && e.target !== dataUser) dataUser.value = e.target.value;
     persistUsername();
     if (state.module === 'data') renderDataPageValues();
   };
-  topUser.addEventListener('input', onUsernameInput);
-  dataUser.addEventListener('input', onUsernameInput);
-  $('#sync-btn').addEventListener('click', runSync);
-  $('#data-sync-btn').addEventListener('click', runSync);
+  if (dataUser) dataUser.addEventListener('input', onUsernameInput);
+  const dataSyncBtn = $('#data-sync-btn');
+  if (dataSyncBtn) dataSyncBtn.addEventListener('click', runSync);
 
   $$('#rank-tabs button').forEach(b => b.addEventListener('click', () => {
     if (state.rankingTab === b.dataset.view) return;
@@ -6406,8 +6400,8 @@ async function init() {
     const u = await api.getSavedUsername();
     if (u) {
       state.username = String(u);
-      $('#username-input').value = state.username;
-      $('#data-username-input').value = state.username;
+      const dataUserInput = $('#data-username-input');
+      if (dataUserInput) dataUserInput.value = state.username;
     }
   } catch (e) {}
   try {
