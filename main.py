@@ -2378,10 +2378,66 @@ class Api:
             return False
         try:
             x, y, w, h = [int(v) for v in rect]
-            ctypes.windll.user32.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004)
+            ctypes.windll.user32.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004 | 0x0010)
             return True
         except Exception:
             return False
+
+    def _window_animate_rect(self, hwnd, target, duration_ms=200):
+        """Smoothly interpolate the window rect with ease-out cubic (~60fps)."""
+        if not hwnd or not target:
+            return False
+        start = self._window_rect(hwnd)
+        if not start:
+            return self._window_set_rect(hwnd, target)
+        try:
+            sx, sy, sw, sh = [float(v) for v in start]
+            tx, ty, tw, th = [float(v) for v in target]
+        except Exception:
+            return self._window_set_rect(hwnd, target)
+        if abs(sx - tx) + abs(sy - ty) + abs(sw - tw) + abs(sh - th) < 1:
+            return self._window_set_rect(hwnd, target)
+        try:
+            duration_ms = int(duration_ms)
+        except Exception:
+            duration_ms = 200
+        if duration_ms <= 0:
+            return self._window_set_rect(hwnd, target)
+        # 1ms timer resolution keeps the frame pacing smooth instead of ~15ms ticks.
+        winmm = None
+        try:
+            winmm = ctypes.windll.winmm
+            winmm.timeBeginPeriod(1)
+        except Exception:
+            winmm = None
+        try:
+            t0 = time.perf_counter()
+            dur = duration_ms / 1000.0
+            last = None
+            while True:
+                t = (time.perf_counter() - t0) / dur
+                if t >= 1.0:
+                    t = 1.0
+                e = 1.0 - (1.0 - t) ** 3
+                rect = (
+                    int(round(sx + (tx - sx) * e)),
+                    int(round(sy + (ty - sy) * e)),
+                    int(round(sw + (tw - sw) * e)),
+                    int(round(sh + (th - sh) * e)),
+                )
+                if rect != last:
+                    self._window_set_rect(hwnd, rect)
+                    last = rect
+                if t >= 1.0:
+                    break
+                time.sleep(0.008)
+            return True
+        finally:
+            if winmm is not None:
+                try:
+                    winmm.timeEndPeriod(1)
+                except Exception:
+                    pass
 
     def _window_state(self):
         if not hasattr(self, "_win_maximized"):
@@ -2405,25 +2461,36 @@ class Api:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    def window_toggle_maximize(self):
+    def window_toggle_maximize(self, animate=True):
         try:
             self._window_state()
             hwnd = self._window_hwnd()
             if not hwnd:
                 return {"success": False, "maximized": False}
+            try:
+                do_anim = bool(animate) and str(animate).lower() not in ("false", "0", "no")
+            except Exception:
+                do_anim = bool(animate)
             with self._win_lock:
                 if self._win_maximized:
+                    target = self._win_normal_rect
                     self._win_maximized = False
-                    if self._win_normal_rect:
-                        self._window_set_rect(hwnd, self._win_normal_rect)
+                    if target:
+                        if do_anim:
+                            self._window_animate_rect(hwnd, target, 200)
+                        else:
+                            self._window_set_rect(hwnd, target)
                 else:
                     current = self._window_rect(hwnd)
                     if current:
                         self._win_normal_rect = current
                     work_area = self._window_work_area(hwnd)
                     if work_area:
-                        self._window_set_rect(hwnd, work_area)
                         self._win_maximized = True
+                        if do_anim:
+                            self._window_animate_rect(hwnd, work_area, 200)
+                        else:
+                            self._window_set_rect(hwnd, work_area)
                 maximized = bool(self._win_maximized)
             return {"success": True, "maximized": maximized}
         except Exception as e:

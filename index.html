@@ -2604,6 +2604,27 @@ body[data-theme="light"] .toast.error {
   border-color: rgba(217, 38, 98, .34);
   border-left-color: var(--danger);
 }
+
+/* ============================================================
+   v4.7.3 — smooth maximize / restore window transition
+   ============================================================ */
+/* appBoot uses fill-mode: both, which otherwise keeps overriding opacity
+   after startup; release it once the boot fade has finished. */
+body.boot-done .app { animation: none; }
+.app {
+  transform-origin: 50% 50%;
+  transition: transform .24s cubic-bezier(.22, .68, .28, 1), opacity .22s ease;
+}
+body.window-morphing .app {
+  transform: scale(.985);
+  opacity: .86;
+  transition-duration: .18s, .16s;
+  will-change: transform, opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app { transition: none !important; }
+  body.window-morphing .app { transform: none; opacity: 1; }
+}
 </style>
 </head>
 <body>
@@ -2948,7 +2969,7 @@ const api = {
   getTheme() { return window.pywebview.api.get_theme(); },
   setTheme(theme) { return window.pywebview.api.set_theme(theme); },
   windowMinimize() { return window.pywebview.api.window_minimize(); },
-  windowToggleMaximize() { return window.pywebview.api.window_toggle_maximize(); },
+  windowToggleMaximize(animate) { return window.pywebview.api.window_toggle_maximize(animate); },
   windowClose() { return window.pywebview.api.window_close(); },
   windowStartDrag(x, y) { return window.pywebview.api.window_start_drag(x, y); },
   windowStartResize(edge, x, y) { return window.pywebview.api.window_start_resize(edge, x, y); },
@@ -6463,11 +6484,26 @@ function bindWindowControls() {
     document.body.classList.toggle('window-maximized', !!maximized);
     if (maxBtn) maxBtn.title = maximized ? '还原' : '最大化';
   };
+  let maxBusy = false;
   const toggleMaximize = async () => {
+    if (maxBusy) return;
+    maxBusy = true;
+    const morph = !!motionOK;
+    if (morph) {
+      document.body.classList.remove('window-morphing');
+      void document.body.offsetWidth;
+      document.body.classList.add('window-morphing');
+    }
     try {
-      const r = await api.windowToggleMaximize();
+      const r = await api.windowToggleMaximize(morph);
       updateMaxUi(!!(r && r.maximized));
     } catch (e) {}
+    if (morph) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => document.body.classList.remove('window-morphing'));
+      });
+    }
+    maxBusy = false;
   };
   if (minBtn) minBtn.addEventListener('click', () => { try { Promise.resolve(api.windowMinimize()).catch(() => {}); } catch (e) {} });
   if (maxBtn) maxBtn.addEventListener('click', toggleMaximize);
