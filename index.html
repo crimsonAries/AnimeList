@@ -2481,7 +2481,7 @@ body[data-theme="light"] .search-facet-menu {
   border-bottom: 1px solid var(--v-soft-line);
   color: var(--text);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
   white-space: nowrap;
 }
 .search-facet-name {
@@ -2769,11 +2769,15 @@ body.window-morphing .app {
   cursor: pointer;
 }
 
-/* editable multi-value search chips */
-.chip.search-chip { padding: 0; gap: 0; }
-.chip.search-chip:hover { border-color: var(--cyan); }
+/* editable multi-value search chips + removable filter chips:
+   the body shows the value, only the trailing × removes (same hit area) */
+.chip.search-chip,
+.chip.removable-chip { padding: 0; gap: 0; }
+.chip.search-chip:hover,
+.chip.removable-chip:hover { border-color: var(--cyan); }
 .chip.search-chip .chip-edit,
-.chip.search-chip .chip-x {
+.chip.search-chip .chip-x,
+.chip.removable-chip .chip-x {
   height: 100%;
   border: none;
   background: transparent;
@@ -2785,9 +2789,12 @@ body.window-morphing .app {
   padding: 0;
 }
 .chip.search-chip .chip-edit { padding: 0 4px 0 12px; gap: 5px; white-space: nowrap; }
-.chip.search-chip .chip-label { padding: 0 12px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.chip.search-chip .chip-x { padding: 0 10px 0 4px; color: var(--muted); font-size: 12px; line-height: 1; }
-.chip.search-chip .chip-x:hover { color: var(--pink); }
+.chip.search-chip .chip-label,
+.chip.removable-chip .chip-label { padding: 0 12px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.chip.search-chip .chip-x,
+.chip.removable-chip .chip-x { padding: 0 10px 0 4px; color: var(--muted); font-size: 12px; line-height: 1; }
+.chip.search-chip .chip-x:hover,
+.chip.removable-chip .chip-x:hover { color: var(--pink); }
 .chip.search-chip .chip-edit:hover { color: var(--cyan); }
 </style>
 </head>
@@ -3862,9 +3869,9 @@ function isFullYearRange(f) {
 function renderChips() {
   const f = state.filters;
   const chips = [];
-  if (f.rankMin !== 1 || Number(f.rankMax) !== RANK_SLIDER_MAX) chips.push(`<button class="chip" data-clear="rank">名次 <b>${rankRangeText(f)}</b> ×</button>`);
-  if (!isFullYearRange(f)) chips.push(`<button class="chip" data-clear="year">年份 <b>${esc(yearRangeLabel(f))}</b> ×</button>`);
-  if (f.minCntPct > 0) chips.push(`<button class="chip" data-clear="score">评分人数 <b>前 ${100 - f.minCntPct}%</b> ×</button>`);
+  if (f.rankMin !== 1 || Number(f.rankMax) !== RANK_SLIDER_MAX) chips.push(`<span class="chip removable-chip"><span class="chip-label">名次 <b>${rankRangeText(f)}</b></span><button type="button" class="chip-x" data-clear="rank" title="移除" aria-label="移除">×</button></span>`);
+  if (!isFullYearRange(f)) chips.push(`<span class="chip removable-chip"><span class="chip-label">年份 <b>${esc(yearRangeLabel(f))}</b></span><button type="button" class="chip-x" data-clear="year" title="移除" aria-label="移除">×</button></span>`);
+  if (f.minCntPct > 0) chips.push(`<span class="chip removable-chip"><span class="chip-label">评分人数 <b>前 ${100 - f.minCntPct}%</b></span><button type="button" class="chip-x" data-clear="score" title="移除" aria-label="移除">×</button></span>`);
   for (const tag of state.searchTags) {
     const text = String(tag.text || '').trim();
     if (!text) continue;
@@ -3878,7 +3885,7 @@ function renderChips() {
       chips.push(`<span class="chip search-chip"><span class="chip-label">${esc(label)} <b>${esc(draft)}</b></span><button type="button" class="chip-x" data-clear-search-draft="1" title="清除" aria-label="清除">×</button></span>`);
     }
   }
-  for (const tag of activeFilterTags()) chips.push(`<button class="chip" data-clear="tag" data-tag="${esc(tag)}">标签 <b>${esc(tag)}</b> ×</button>`);
+  for (const tag of activeFilterTags()) chips.push(`<span class="chip removable-chip"><span class="chip-label">标签 <b>${esc(tag)}</b></span><button type="button" class="chip-x" data-clear="tag" data-tag="${esc(tag)}" title="移除" aria-label="移除">×</button></span>`);
   $('#filter-chips').innerHTML = chips.join('');
   const cnt = activeFilterCount();
   $('#filter-count').textContent = cnt ? `(${cnt})` : '';
@@ -6269,20 +6276,27 @@ function startEditingSearchTag(id) {
   clearTimeout(staffVaTimer);
   staffVaSeq++;
   state.globalQuery = String(tag.text || '').trim();
+  // Seed the working result before focusing so the dropdown can immediately
+  // show the matching people / titles for the tag text.
+  state.staffVa = tag.mode === 'title' ? blankStaffVa() : cloneStaffVaResult(tag.result);
   const gsi = $('#global-search-input');
   if (gsi) {
     gsi.value = state.globalQuery;
-    try { gsi.focus(); gsi.select(); } catch (e) {}
+    try {
+      gsi.focus();
+      // Caret goes to the end of the prefilled text (no select-all highlight).
+      const end = gsi.value.length;
+      gsi.setSelectionRange(end, end);
+    } catch (e) {}
   }
-  state.staffVa = tag.mode === 'title' ? blankStaffVa() : cloneStaffVaResult(tag.result);
-  const dd = $('#search-dropdown');
-  if (dd) dd.classList.add('hidden');
   if (tag.mode !== 'title' && tagNeedsStaffResult(tag)) {
     const editOpts = {};
     if (tag.pinnedPid) editOpts.pid = tag.pinnedPid;
     if (tag.facetKey) { editOpts.facetKey = tag.facetKey; editOpts.facetLabel = tag.facetLabel || tag.facetKey; }
     scheduleStaffVaSearch(state.globalQuery, 0, Object.keys(editOpts).length ? editOpts : undefined);
   }
+  // Fill-in state = caret at end + matches expanded.
+  updateSearchDropdown();
   if (state.module === 'rank') renderRanking();
   else renderChips();
 }
@@ -7748,6 +7762,12 @@ function bindEvents() {
     }
   });
   document.addEventListener('click', (e) => {
+    // Clicking a search tag starts editing and opens the match dropdown; the
+    // click then bubbles here and must not dismiss it again.
+    if (e.target.closest('[data-edit-search]')) {
+      closeSearchFacetMenu();
+      return;
+    }
     if (!e.target.closest('#search-facet-menu, [data-search-facet-btn]')) closeSearchFacetMenu();
     if (!e.target.closest('.global-search')) dropdown.classList.add('hidden');
   });
