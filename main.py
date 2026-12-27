@@ -1811,16 +1811,28 @@ def update_local_data():
         pc_path = os.path.join(ARCHIVE_DIR, detail_filenames['person_characters']) if detail_filenames['person_characters'] else None
 
         # 阶段一：三个详情关联文件并行扫描(各自独立容器，结果后再合并)
+        # subject-characters 扫描范围扩大到全部动画条目：除榜单作品的详情角色外，
+        # 还为声优履历 career_va 提供 (作品, 角色) -> 角色类型(主角/配角/客串/其他)。
+        all_anime_ids_int = {int(s) for s in all_animes_brief if str(s).isdigit()}
+
         def scan_subject_characters():
             raw = defaultdict(list)
             needed = set()
-            for sc in scan_jsonlines(sc_path, RE_B_SUBJECT_ID, table_ids_int):
+            role_map = {}
+            for sc in scan_jsonlines(sc_path, RE_B_SUBJECT_ID, all_anime_ids_int):
                 sid = str(sc.get('subject_id') or '')
-                if sid not in table_ids:
+                cid = str(sc.get('character_id') or '')
+                if sid not in all_animes_brief or not cid:
                     continue
-                raw[sid].append((sc.get('type') or 99, sc.get('order') or 9999, str(sc.get('character_id') or '')))
-                needed.add(str(sc.get('character_id') or ''))
-            return raw, needed
+                try:
+                    typ = int(sc.get('type'))
+                except (TypeError, ValueError):
+                    typ = 0
+                role_map[(sid, cid)] = typ
+                if sid in table_ids:
+                    raw[sid].append((typ or 99, sc.get('order') or 9999, cid))
+                    needed.add(cid)
+            return raw, needed, role_map
 
         def scan_subject_persons():
             staff = defaultdict(list)
@@ -1859,7 +1871,7 @@ def update_local_data():
             fut_sc = ex.submit(scan_subject_characters)
             fut_sp = ex.submit(scan_subject_persons)
             fut_pc = ex.submit(scan_person_characters)
-            subject_characters_raw, sc_needed = fut_sc.result()
+            subject_characters_raw, sc_needed, role_type_map = fut_sc.result()
             subject_persons_table, sp_needed, career_staff_raw = fut_sp.result()
             character_va, pc_needed, career_va_raw = fut_pc.result()
 
@@ -1895,7 +1907,10 @@ def update_local_data():
         person_career_va = defaultdict(list)
         for pid, sid, cid in career_va_raw:
             if pid in needed_person_ids:
-                person_career_va[pid].append([sid, cid])
+                # 角色类型原值入库：1 主角 / 2 配角 / 3 客串 / 4+ 其他类型（旁白等）；
+                # 搜索细分时 1/2/3 各自成类，其余（含缺失值 0）统一归入「其他」。
+                role_type = role_type_map.get((str(sid), str(cid)), 0)
+                person_career_va[pid].append([sid, cid, role_type])
                 needed_character_ids.add(cid)
                 if sid not in career_subjects:
                     b = all_animes_brief[sid]
