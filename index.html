@@ -6808,65 +6808,42 @@ function bindEvents() {
       const rowsEl = card ? card.querySelector('.rank-rows') : null;
       const wasExpanded = !!rowsEl;
       const targetKey = toggle.dataset.toggleGroup || '';
-      // In all-expanded mode, clicking a group toggles only that group with a
-      // local DOM update + animation (no full-list re-render).
-      if (state.groupExpandAll === true) {
+      // In all-expanded mode, clicking an already-open group closes only that
+      // group (local DOM update + animation, no full-list re-render). Clicking a
+      // closed group falls through to the normal single-group accordion branch
+      // below, so it reopens that group and closes all others.
+      if (state.groupExpandAll === true && wasExpanded) {
         const groups = lastRankListGroups || [];
         const group = groups.find(g => g.key === targetKey);
         if (!card || !group) {
-          if (wasExpanded) state.groupExpandHidden.add(targetKey);
-          else state.groupExpandHidden.delete(targetKey);
+          state.groupExpandHidden.add(targetKey);
           renderRanking();
           rankContent.scrollTop = top;
           return;
         }
-        if (wasExpanded) {
-          const finishCollapse = () => {
-            state.groupExpandHidden.add(targetKey);
-            const keepTop = rankContent.scrollTop;
-            const cur = card.querySelector('.rank-rows');
-            if (cur) cur.remove();
-            card.classList.remove('is-collapsing');
-            card.style.removeProperty('--collapse-h');
-            delete toggle.dataset.busy;
-            setGroupChevron(card, false);
-            setGroupCardSizeEstimate(card, false, group.items.length);
-            syncListExpandButton();
-            rankContent.scrollTop = keepTop;
-          };
-          if (motionOK && rowsEl) {
-            toggle.dataset.busy = '1';
-            card.style.setProperty('--collapse-h', Math.max(40, rowsEl.scrollHeight) + 'px');
-            card.classList.add('is-collapsing');
-            setTimeout(() => {
-              if (!card.isConnected) return;
-              finishCollapse();
-            }, 185);
-          } else {
-            finishCollapse();
-          }
-        } else {
-          state.groupExpandHidden.delete(targetKey);
+        const finishCollapse = () => {
+          state.groupExpandHidden.add(targetKey);
           const keepTop = rankContent.scrollTop;
-          const rowsWrap = document.createElement('div');
-          rowsWrap.className = 'rank-rows';
-          rowsWrap.innerHTML = buildRankRowsHtml(group);
-          card.appendChild(rowsWrap);
-          setGroupChevron(card, true);
-          setGroupCardSizeEstimate(card, true, group.items.length);
+          const cur = card.querySelector('.rank-rows');
+          if (cur) cur.remove();
+          card.classList.remove('is-collapsing');
+          card.style.removeProperty('--collapse-h');
+          delete toggle.dataset.busy;
+          setGroupChevron(card, false);
+          setGroupCardSizeEstimate(card, false, group.items.length);
           syncListExpandButton();
-          if (motionOK) {
-            toggle.dataset.busy = '1';
-            card.style.setProperty('--open-h', Math.max(40, rowsWrap.scrollHeight) + 'px');
-            card.classList.add('is-opening');
-            setTimeout(() => {
-              if (!card.isConnected) return;
-              card.classList.remove('is-opening');
-              card.style.removeProperty('--open-h');
-              delete toggle.dataset.busy;
-            }, 360);
-          }
           rankContent.scrollTop = keepTop;
+        };
+        if (motionOK && rowsEl) {
+          toggle.dataset.busy = '1';
+          card.style.setProperty('--collapse-h', Math.max(40, rowsEl.scrollHeight) + 'px');
+          card.classList.add('is-collapsing');
+          setTimeout(() => {
+            if (!card.isConnected) return;
+            finishCollapse();
+          }, 185);
+        } else {
+          finishCollapse();
         }
         return;
       }
