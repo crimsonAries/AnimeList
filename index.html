@@ -2403,6 +2403,57 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
   vertical-align: 1px;
   opacity: .88;
 }
+
+/* ============================================================
+   v4.7.1 — search mode switch / role tags / schedule & plan polish
+   ============================================================ */
+.search-mode-btn {
+  flex: 0 0 auto;
+  min-width: 86px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.rank-role-tag {
+  flex: 0 0 auto;
+  display: inline-block;
+  height: 18px;
+  max-width: 140px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid color-mix(in srgb, var(--cyan) 46%, transparent);
+  border-radius: 0 5px 0 5px !important;
+  background: linear-gradient(135deg, rgba(75, 155, 255, .16), rgba(255, 61, 154, .10));
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 16px;
+  vertical-align: middle;
+  transition: border-color .16s ease, color .16s ease, background .16s ease;
+}
+button.rank-role-tag { cursor: pointer; }
+.rank-role-tag:hover {
+  border-color: color-mix(in srgb, var(--cyan) 72%, transparent);
+  color: var(--cyan);
+  background: linear-gradient(135deg, rgba(75, 155, 255, .24), rgba(255, 61, 154, .16));
+}
+body[data-theme="light"] .rank-role-tag {
+  color: #31456f;
+  background: linear-gradient(135deg, rgba(37, 111, 232, .12), rgba(224, 36, 127, .08));
+}
+body[data-theme="light"] .rank-role-tag:hover { color: #256fe8; }
+.rank-row.watched .rank-role-tag { opacity: .78; }
+.rank-row:hover .rank-role-tag { opacity: 1; }
+
+.sc-remove { cursor: pointer; }
+.sc-remove:hover {
+  border-color: color-mix(in srgb, var(--pink) 68%, transparent);
+  color: var(--pink);
+  background: rgba(255, 61, 154, .16);
+}
+.plan-card-actions { justify-content: space-between; }
+.plan-card-actions .plan-move-right { margin-left: auto; }
 </style>
 </head>
 <body>
@@ -2449,11 +2500,12 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
         <span class="brand-name">ANIMELIST</span>
       </span>
     </div>
+    <button id="search-mode-btn" class="btn search-mode-btn" type="button" title="点击切换搜索范围：作品名称 / 制作人员 / 角色声优">作品名称</button>
     <div class="global-search">
       <span class="search-icon">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
       </span>
-      <input id="global-search-input" class="search-input" type="text" placeholder="搜索作品 / 制作人员 / 声优（Ctrl+K）" autocomplete="off" spellcheck="false">
+      <input id="global-search-input" class="search-input" type="text" placeholder="搜索作品名称（Ctrl+K）" autocomplete="off" spellcheck="false">
       <div id="search-dropdown" class="search-dropdown hidden"></div>
     </div>
     <div class="topbar-right">
@@ -2625,7 +2677,7 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
             <span class="search-icon">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
             </span>
-            <input id="manual-input" class="search-input" type="text" placeholder="搜索番剧名称并手动加入排期" autocomplete="off" spellcheck="false">
+            <input id="manual-input" class="search-input" type="text" placeholder="搜索番剧名称并加入排期" autocomplete="off" spellcheck="false">
             <div id="manual-search-dropdown" class="search-dropdown hidden"></div>
           </div>
           <button id="manual-add-btn" class="btn">添加</button>
@@ -2719,7 +2771,7 @@ const api = {
   getLocalDataRaw() { return window.pywebview.api.get_local_data(false); },
   getAnimeDetail(id) { return window.pywebview.api.get_anime_detail(id); },
   getPersonCareers(pid) { return window.pywebview.api.get_person_careers(pid); },
-  searchStaffVa(query, limit) { return window.pywebview.api.search_staff_va(query, limit); },
+  searchStaffVa(query, mode, limit, pid) { return window.pywebview.api.search_staff_va(query, mode, limit, pid); },
   preloadStaffVaIndex() { return window.pywebview.api.preload_staff_va_index(); },
   openUrl(url) { return window.pywebview.api.open_url(url); },
   updateLocalData() { return window.pywebview.api.update_local_data(); },
@@ -2840,7 +2892,8 @@ const state = {
   _unifiedBase: null,
   search: '',
   globalQuery: '',
-  staffVa: { query: '', subjectIds: new Set(), persons: [], pinnedPid: '' },
+  searchMode: 'title',
+  staffVa: { query: '', mode: '', subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: '', error: '' },
   expandedQuarter: null,
   expandedYear: null,
   expandedInit: {},
@@ -3226,10 +3279,14 @@ function matchesFilters(item, year, pos, future, skipRank) {
   if (state.search) {
     const raw = state.search.trim();
     const q = raw.toLowerCase();
-    if (q && !String(item.title || '').toLowerCase().includes(q)) {
-      const sv = state.staffVa;
-      const sid = String(item.subject_id);
-      if (!(sv && sv.query === raw && sv.subjectIds && sv.subjectIds.has(sid))) return false;
+    if (q) {
+      if (state.searchMode === 'title') {
+        if (!String(item.title || '').toLowerCase().includes(q)) return false;
+      } else {
+        const sv = state.staffVa;
+        const sid = String(item.subject_id);
+        if (!(sv && sv.query === raw && sv.mode === state.searchMode && sv.subjectIds && sv.subjectIds.has(sid))) return false;
+      }
     }
   }
   return true;
@@ -3861,6 +3918,38 @@ function renderRanking(fx = null) {
   if (typeof scheduleSliderRefresh === 'function') scheduleSliderRefresh();
 }
 
+function activeSearchRoleMap() {
+  if (state.searchMode === 'title' || !state.search.trim()) return null;
+  const sv = state.staffVa;
+  if (!sv || sv.query !== state.search.trim() || sv.mode !== state.searchMode) return null;
+  return sv.subjectRoles || null;
+}
+
+function searchRoleTagsHtml(sid) {
+  const roleMap = activeSearchRoleMap();
+  if (!roleMap) return '';
+  const roles = roleMap[String(sid)];
+  if (!roles) return '';
+  if (state.searchMode === 'staff') {
+    const positions = Array.isArray(roles.positions) ? roles.positions : [];
+    const shown = positions.slice(0, 4).map(pos => `<span class="rank-role-tag">${esc(pos)}</span>`);
+    if (positions.length > 4) shown.push(`<span class="rank-role-tag">+${positions.length - 4}</span>`);
+    return shown.join('');
+  }
+  if (state.searchMode === 'cast') {
+    const chars = Array.isArray(roles.characters) ? roles.characters : [];
+    const shown = chars.slice(0, 4).map(ch => {
+      const cid = Array.isArray(ch) ? ch[0] : (ch && ch.cid);
+      const name = Array.isArray(ch) ? ch[1] : (ch && ch.name);
+      if (cid) return `<button type="button" class="rank-role-tag rank-char-link" data-bgm-char="${esc(cid)}" title="在 Bangumi 打开角色页面">${esc(name || '未知角色')}</button>`;
+      return `<span class="rank-role-tag">${esc(name || '未知角色')}</span>`;
+    });
+    if (chars.length > 4) shown.push(`<span class="rank-role-tag">+${chars.length - 4}</span>`);
+    return shown.join('');
+  }
+  return '';
+}
+
 function renderRankList(box, view, groups) {
   const headerSlot = $('#rank-header-slot');
   if (!groups.length) {
@@ -3903,10 +3992,11 @@ function renderRankList(box, view, groups) {
       if (item.is_cn) badges.push('<span class="rank-badge">国产</span>');
       if (item.is_western) badges.push('<span class="rank-badge">欧美</span>');
       if (item.is_r18) badges.push('<span class="rank-badge">里番</span>');
+      const roleTags = searchRoleTagsHtml(sid);
       return `<div class="rank-row ${watched ? 'watched' : ''} ${selected ? 'selected' : ''}" data-sid="${esc(sid)}">
         <button class="watch-toggle" data-watch="${esc(sid)}" title="切换已看">✓</button>
         <span class="rank-pos"><span class="rank-pos-main tone-${ratingKey}">${pos}</span><span class="rank-pos-sub">${esc(rankSub)}</span></span>
-        <span class="rank-title-cell"><span class="rank-title" title="${esc(item.title || '')}">${esc(item.title || '—')}</span>${watched ? '<span class="rank-watched">已看</span>' : ''}${badges.join('')}</span>
+        <span class="rank-title-cell"><span class="rank-title" title="${esc(item.title || '')}">${esc(item.title || '—')}</span>${roleTags}${watched ? '<span class="rank-watched">已看</span>' : ''}${badges.join('')}</span>
         <span class="score-cell col-score"><span class="score-value tone-${scoreKey}">${esc(scStr)}</span>${scoreSub}</span>
         <span class="heat-cell num col-heat tone-${heatKey || 'none'}"><span>${fmtInt(item.pop_count)}</span>${heatSub}</span>
         <span class="num-cell muted col-cnt"><span>${fmtInt(item.score_cnt)}</span>${pctMode && item.pct_cnt != null ? `<span class="sub">${pctText(item.pct_cnt)}</span>` : ''}</span>
@@ -4815,7 +4905,7 @@ function renderSchedule() {
       return `<div class="schedule-card ${watched ? 'watched' : ''} ${a.is_manual ? 'manual' : ''} ${selected ? 'selected' : ''}" data-sid="${esc(rawId)}" data-broadcast-id="${esc(a.id)}">
         <div class="sc-head">
           <span class="sc-title" data-open-detail="${esc(rawId)}">${esc(a.title || '—')}</span>
-          ${a.is_manual ? '<span class="sc-badge">手动</span>' : ''}
+          ${a.is_manual ? `<button type="button" class="sc-badge sc-remove" data-remove-broadcast="${esc(a.id)}" title="移除该手动排期">移除</button>` : ''}
         </div>
         <div class="sc-info">首播 ${esc(a.air_date || '未知')} · 更新 <span class="editable" data-edit-time="${esc(a.id)}" title="双击修改更新时间">${esc(a.update_time || '未知')}</span></div>
         <div class="sc-progress"><div class="sc-progress-fill" style="width:${pct}%"></div><span class="sc-progress-text">已更 ${aired}/${total || '—'} 集</span></div>
@@ -4846,6 +4936,24 @@ function setBroadcastField(id, field, value) {
   api.saveBroadcastData(state.data.broadcast).then(() => {
     renderSchedule();
   }).catch(e => toast('保存失败：' + e, 'error'));
+}
+
+async function removeManualBroadcast(id) {
+  const list = state.data.broadcast || [];
+  const idx = list.findIndex(a => String(a.id) === String(id));
+  if (idx < 0) return;
+  const entry = list[idx];
+  if (!entry.is_manual) return;
+  list.splice(idx, 1);
+  renderSchedule();
+  try {
+    await api.saveBroadcastData(state.data.broadcast);
+    toast('已移除手动排期', 'success');
+  } catch (e) {
+    list.splice(Math.min(idx, list.length), 0, entry);
+    renderSchedule();
+    toast('移除失败：' + e, 'error');
+  }
 }
 
 function renderPlan() {
@@ -4901,8 +5009,8 @@ function renderPlan() {
           <span>推荐 <b>${rec != null ? Number(rec).toFixed(2) : '—'}</b></span>
         </div>
         <div class="plan-card-actions">
-          ${prevSec != null ? `<button class="mini-btn" data-move-plan="${esc(sid)}" data-target-section="${prevSec}" title="移到左栏">←</button>` : ''}
-          ${nextSec != null ? `<button class="mini-btn" data-move-plan="${esc(sid)}" data-target-section="${nextSec}" title="移到右栏">→</button>` : ''}
+          ${prevSec != null ? `<button class="mini-btn plan-move-left" data-move-plan="${esc(sid)}" data-target-section="${prevSec}" title="移到左栏">←</button>` : ''}
+          ${nextSec != null ? `<button class="mini-btn plan-move-right" data-move-plan="${esc(sid)}" data-target-section="${nextSec}" title="移到右栏">→</button>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -5200,6 +5308,44 @@ function switchModule(mod, opts = {}) {
   }, 185);
 }
 
+const SEARCH_MODES = [
+  { id: 'title', label: '作品名称', placeholder: '搜索作品名称（Ctrl+K）' },
+  { id: 'staff', label: '制作人员', placeholder: '搜索制作人员姓名（Ctrl+K）' },
+  { id: 'cast', label: '角色声优', placeholder: '搜索角色声优姓名（Ctrl+K）' }
+];
+
+function getSearchModeMeta(id) {
+  return SEARCH_MODES.find(m => m.id === id) || SEARCH_MODES[0];
+}
+
+function applySearchModeUI() {
+  const m = getSearchModeMeta(state.searchMode);
+  const btn = $('#search-mode-btn');
+  if (btn) btn.textContent = m.label;
+  const gsi = $('#global-search-input');
+  if (gsi) gsi.placeholder = m.placeholder;
+}
+
+function setSearchMode(next) {
+  const m = getSearchModeMeta(next);
+  if (state.searchMode === m.id) return;
+  state.searchMode = m.id;
+  try { localStorage.setItem('al47_search_mode', m.id); } catch (e) {}
+  applySearchModeUI();
+  const q = state.globalQuery.trim();
+  resetStaffVaSearch();
+  const dd = $('#search-dropdown');
+  if (dd) dd.classList.add('hidden');
+  if (q) {
+    if (state.module === 'rank') {
+      state.search = q;
+      renderRanking();
+    }
+    if (m.id !== 'title') scheduleStaffVaSearch(q, 0);
+    updateSearchDropdown();
+  }
+}
+
 let staffVaTimer = 0;
 let staffVaSeq = 0;
 const staffVaCache = new Map();
@@ -5207,29 +5353,43 @@ const staffVaCache = new Map();
 function resetStaffVaSearch() {
   clearTimeout(staffVaTimer);
   staffVaSeq++;
-  state.staffVa = { query: '', subjectIds: new Set(), persons: [], pinnedPid: '', error: '' };
+  state.staffVa = { query: '', mode: '', subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: '', error: '' };
 }
 
-function staffVaRoleLabel(p) {
+function staffVaRoleLabel(p, mode) {
+  if (mode === 'staff') return '制作';
+  if (mode === 'cast') return '声优';
   return [p && p.staff ? '制作' : '', p && p.va ? '声优' : ''].filter(Boolean).join(' / ');
 }
 
-function applyStaffVaResult(raw, res) {
+function applyStaffVaResult(raw, res, mode, pinPid) {
   const q = String(raw || '').trim();
   const ids = new Set(((res && res.subject_ids) || []).map(String));
   const persons = Array.isArray(res && res.persons) ? res.persons : [];
-  state.staffVa = { query: q, subjectIds: ids, persons, pinnedPid: '', error: '' };
+  const roles = (res && res.subject_roles && typeof res.subject_roles === 'object') ? res.subject_roles : {};
+  state.staffVa = {
+    query: q,
+    mode: mode || state.searchMode,
+    subjectIds: ids,
+    persons,
+    subjectRoles: roles,
+    pinnedPid: pinPid ? String(pinPid) : '',
+    error: ''
+  };
 }
 
-function scheduleStaffVaSearch(raw, delay) {
+function scheduleStaffVaSearch(raw, delay, opts) {
+  const mode = state.searchMode;
+  if (mode === 'title') { resetStaffVaSearch(); return; }
   const q = String(raw || '').trim();
+  const pinPid = opts && opts.pid ? String(opts.pid) : '';
   clearTimeout(staffVaTimer);
-  if (!q) { resetStaffVaSearch(); return; }
-  if (state.staffVa.query === q && !state.staffVa.pinnedPid && !state.staffVa.error) return;
-  const cacheKey = q.toLowerCase();
+  if (!q && !pinPid) { resetStaffVaSearch(); return; }
+  if (!pinPid && state.staffVa.query === q && state.staffVa.mode === mode && !state.staffVa.pinnedPid && !state.staffVa.error) return;
+  const cacheKey = `${mode}|${q.toLowerCase()}|${pinPid}`;
   if (staffVaCache.has(cacheKey)) {
-    applyStaffVaResult(q, staffVaCache.get(cacheKey));
-    if (state.module === 'rank' && state.search.trim() === q) renderRanking();
+    applyStaffVaResult(q, staffVaCache.get(cacheKey), mode, pinPid);
+    if (state.search.trim() === q && state.searchMode === mode) renderRanking();
     updateSearchDropdown();
     return;
   }
@@ -5239,18 +5399,18 @@ function scheduleStaffVaSearch(raw, delay) {
     let res = null;
     try {
       if (typeof api.searchStaffVa !== 'function') throw new Error('unsupported');
-      res = await api.searchStaffVa(q);
+      res = await api.searchStaffVa(q, mode, 10, pinPid || undefined);
       if (seq !== staffVaSeq) return;
       if (res && res.success === false) throw new Error(res.error || '搜索失败');
       const safe = res || {};
       staffVaCache.set(cacheKey, safe);
-      if (staffVaCache.size > 40) staffVaCache.delete(staffVaCache.keys().next().value);
-      applyStaffVaResult(q, safe);
+      if (staffVaCache.size > 60) staffVaCache.delete(staffVaCache.keys().next().value);
+      applyStaffVaResult(q, safe, mode, pinPid);
     } catch (e) {
       if (seq !== staffVaSeq) return;
-      state.staffVa = { query: q, subjectIds: new Set(), persons: [], pinnedPid: '', error: String(e && e.message || e) };
+      state.staffVa = { query: q, mode, subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: pinPid, error: String(e && e.message || e) };
     }
-    if (state.module === 'rank' && state.search.trim() === q) renderRanking();
+    if (state.search.trim() === q && state.searchMode === mode) renderRanking();
     updateSearchDropdown();
   }, wait);
 }
@@ -5264,58 +5424,41 @@ function updateSearchDropdown() {
     dd.innerHTML = '';
     return;
   }
+  const mode = state.searchMode;
+  const meta = getSearchModeMeta(mode);
   const q = raw.toLowerCase();
-  const results = [];
-  for (const item of state.metaBySid.values()) {
-    if (String(item.title || '').toLowerCase().includes(q)) results.push(item);
-  }
-  results.sort((a, b) => (Number(a.overall_rank) || 999999) - (Number(b.overall_rank) || 999999));
-  const sv = state.staffVa;
-  const svReady = !!(sv && sv.query === raw);
-  const persons = svReady && Array.isArray(sv.persons) ? sv.persons : [];
-  const svLoading = !svReady && !(staffVaCache.has(q));
-  const hitHtml = (item, prefix) => {
-    const rank = item.overall_rank && item.overall_rank < 999999 ? '#' + item.overall_rank : '';
-    return `<div class="search-hit" data-search-sid="${esc(item.subject_id)}"><span class="search-hit-title">${esc(item.title || '—')}</span><span class="search-hit-meta">${prefix ? esc(prefix) + ' · ' : ''}${esc(item.score_str || '—')} ${rank}</span></div>`;
-  };
   let html = `<div class="search-action" data-search-apply="1">在排行榜中筛选 “${esc(raw)}”</div>`;
-  if (svLoading) html += '<div class="search-group-label">正在搜索制作人员 / 声优…</div>';
-  if (persons.length) {
-    html += '<div class="search-group-label">制作人员 / 声优</div>';
-    html += persons.slice(0, 8).map(p => {
-      const kinds = staffVaRoleLabel(p);
-      return `<div class="search-hit" data-search-pid="${esc(p.pid)}"><span class="search-hit-title">${esc(p.name || '—')}${kinds ? `<span class="search-person-kind">${esc(kinds)}</span>` : ''}</span><span class="search-hit-meta">${fmtInt(p.count)} 部作品</span></div>`;
-    }).join('');
-  }
-  if (results.length) {
-    html += '<div class="search-group-label">作品标题</div>';
-    html += results.slice(0, 10).map(item => hitHtml(item, '')).join('');
-  }
-  if (svReady && sv.subjectIds && sv.subjectIds.size) {
-    const roleBySid = new Map();
-    for (const p of persons) {
-      for (const sid of (p.sids || [])) {
-        const key = String(sid);
-        const cur = roleBySid.get(key) || { staff: false, va: false };
-        cur.staff = cur.staff || !!p.staff;
-        cur.va = cur.va || !!p.va;
-        roleBySid.set(key, cur);
-      }
+  if (mode === 'title') {
+    const results = [];
+    for (const item of state.metaBySid.values()) {
+      if (String(item.title || '').toLowerCase().includes(q)) results.push(item);
     }
-    const related = [];
-    for (const sid of sv.subjectIds) {
-      const item = state.metaBySid.get(String(sid));
-      if (!item) continue;
-      if (String(item.title || '').toLowerCase().includes(q)) continue;
-      related.push(item);
+    results.sort((a, b) => (Number(a.overall_rank) || 999999) - (Number(b.overall_rank) || 999999));
+    if (results.length) {
+      html += '<div class="search-group-label">作品标题</div>';
+      html += results.slice(0, 12).map(item => {
+        const rank = item.overall_rank && item.overall_rank < 999999 ? '#' + item.overall_rank : '';
+        return `<div class="search-hit" data-search-sid="${esc(item.subject_id)}"><span class="search-hit-title">${esc(item.title || '—')}</span><span class="search-hit-meta">${esc(item.score_str || '—')} ${rank}</span></div>`;
+      }).join('');
+    } else {
+      html += '<div class="small-note" style="padding:10px 12px;">本地目录未找到匹配作品</div>';
     }
-    related.sort((a, b) => (Number(a.overall_rank) || 999999) - (Number(b.overall_rank) || 999999));
-    if (related.length) {
-      html += '<div class="search-group-label">相关作品</div>';
-      html += related.slice(0, 10).map(item => hitHtml(item, staffVaRoleLabel(roleBySid.get(String(item.subject_id))))).join('');
+  } else {
+    const sv = state.staffVa;
+    const svReady = !!(sv && sv.query === raw && sv.mode === mode);
+    const persons = svReady && Array.isArray(sv.persons) ? sv.persons : [];
+    if (!svReady) {
+      html += `<div class="search-group-label">正在搜索${esc(meta.label)}…</div>`;
+    } else if (persons.length) {
+      html += `<div class="search-group-label">${esc(meta.label)}</div>`;
+      html += persons.slice(0, 10).map(p => {
+        const kinds = staffVaRoleLabel(p, mode);
+        return `<div class="search-hit" data-search-pid="${esc(p.pid)}"><span class="search-hit-title">${esc(p.name || '—')}${kinds ? `<span class="search-person-kind">${esc(kinds)}</span>` : ''}</span><span class="search-hit-meta">${fmtInt(p.count)} 部作品</span></div>`;
+      }).join('');
+    } else {
+      html += `<div class="small-note" style="padding:10px 12px;">本地目录未找到匹配的${esc(meta.label)}</div>`;
     }
   }
-  if (!results.length && !persons.length && svReady) html += '<div class="small-note" style="padding:10px 12px;">本地目录未找到匹配作品、制作人员或声优</div>';
   dd.innerHTML = html;
   dd.classList.remove('hidden');
 }
@@ -5418,21 +5561,28 @@ async function addLocalBroadcastAnime(sid) {
 function applyGlobalSearchFilter() {
   const q = state.globalQuery.trim();
   if (!q) return;
+  const mode = state.searchMode;
   state.search = q;
   state.globalQuery = q;
   state.rankingMode = 'list';
   localStorage.setItem('al45_rank_mode', 'list');
+  if (mode === 'title') resetStaffVaSearch();
   switchModule('rank');
   renderRanking();
-  if (!(state.staffVa && state.staffVa.query === q && !state.staffVa.pinnedPid)) scheduleStaffVaSearch(q, 0);
+  if (mode !== 'title' && !(state.staffVa && state.staffVa.query === q && state.staffVa.mode === mode && !state.staffVa.pinnedPid)) {
+    scheduleStaffVaSearch(q, 0);
+  }
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
 }
 
 function applyPersonSearch(person) {
   if (!person) return;
+  const mode = state.searchMode;
+  if (mode === 'title') return;
   const name = String(person.name || '').trim();
   if (!name) return;
+  const pid = String(person.pid || '');
   const sids = new Set((person.sids || []).map(String));
   const gsi = $('#global-search-input');
   state.globalQuery = name;
@@ -5440,13 +5590,14 @@ function applyPersonSearch(person) {
   if (gsi) gsi.value = name;
   clearTimeout(staffVaTimer);
   staffVaSeq++;
-  state.staffVa = { query: name, subjectIds: sids, persons: state.staffVa.persons || [], pinnedPid: String(person.pid || ''), error: '' };
+  state.staffVa = { query: name, mode, subjectIds: sids, persons: state.staffVa.persons || [], subjectRoles: {}, pinnedPid: pid, error: '' };
   state.rankingMode = 'list';
   localStorage.setItem('al45_rank_mode', 'list');
   switchModule('rank');
   renderRanking();
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
+  scheduleStaffVaSearch(name, 0, { pid });
 }
 
 function persistUsername() {
@@ -6271,6 +6422,8 @@ function bindEvents() {
   rankContent.addEventListener('click', (e) => {
     const watch = e.target.closest('[data-watch]');
     if (watch) { e.stopPropagation(); toggleWatched(watch.dataset.watch); return; }
+    const rankChar = e.target.closest('[data-bgm-char]');
+    if (rankChar) { e.stopPropagation(); openCharacter(rankChar.dataset.bgmChar); return; }
     const bgm = e.target.closest('[data-open-bgm]');
     if (bgm) { e.stopPropagation(); openBgm(bgm.dataset.openBgm); return; }
     const bili = e.target.closest('[data-open-bili]');
@@ -6344,6 +6497,14 @@ function bindEvents() {
 
   const gsi = $('#global-search-input');
   const dropdown = $('#search-dropdown');
+  const searchModeBtn = $('#search-mode-btn');
+  if (searchModeBtn) {
+    searchModeBtn.addEventListener('click', () => {
+      const idx = SEARCH_MODES.findIndex(m => m.id === state.searchMode);
+      const next = SEARCH_MODES[(idx + 1) % SEARCH_MODES.length] || SEARCH_MODES[0];
+      setSearchMode(next.id);
+    });
+  }
   gsi.addEventListener('input', () => {
     state.globalQuery = gsi.value;
     if (state.module === 'rank') {
@@ -6407,6 +6568,8 @@ function bindEvents() {
   const broadcastList = $('#broadcast-list');
   broadcastList.addEventListener('click', (e) => {
     if (e.target.closest('[data-edit-time]')) return;
+    const removeBroadcast = e.target.closest('[data-remove-broadcast]');
+    if (removeBroadcast) { e.stopPropagation(); removeManualBroadcast(removeBroadcast.dataset.removeBroadcast); return; }
     const detail = e.target.closest('[data-open-detail]');
     if (detail) { e.stopPropagation(); selectSubject(detail.dataset.openDetail); return; }
     const bgm = e.target.closest('[data-open-bgm]');
@@ -6603,6 +6766,8 @@ async function revealBoot() {
 
 async function init() {
   state._pollToken = {};
+  state.searchMode = getSearchModeMeta(localStorage.getItem('al47_search_mode')).id;
+  applySearchModeUI();
   bindEvents();
   positionNavGlider('rank', false);
   setTimeout(() => positionNavGlider(state.module, false), 80);

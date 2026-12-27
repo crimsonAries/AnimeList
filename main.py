@@ -976,18 +976,28 @@ def load_detail_extra_cached():
     return load_file_cached(DETAIL_EXTRA_FILE, load_detail_extra)
 
 # ---------- 制作人员 / 声优搜索索引（按需构建，随 detail_main 文件变化自动重建） ----------
-_STAFF_VA_INDEX_CACHE = {"key": None, "entries": []}
+_STAFF_VA_INDEX_CACHE = {"key": None, "entries": [], "characters": {}}
 _STAFF_VA_INDEX_LOCK = threading.Lock()
+
+def _merge_role_value(container, sid_s, val):
+    cur = container.get(sid_s)
+    if cur is None:
+        container[sid_s] = val
+    elif isinstance(cur, str):
+        if cur != val:
+            container[sid_s] = [cur, val] if cur else [val]
+    elif val not in cur:
+        cur.append(val)
 
 def _load_staff_va_index():
     st = os.stat(DETAIL_MAIN_FILE)
     key = (st.st_mtime, st.st_size)
     cached = _STAFF_VA_INDEX_CACHE
     if cached["key"] == key:
-        return cached["entries"]
+        return cached["entries"], cached["characters"]
     with _STAFF_VA_INDEX_LOCK:
         if cached["key"] == key:
-            return cached["entries"]
+            return cached["entries"], cached["characters"]
         detail = load_detail_main_cached()
         persons = detail.get("persons") or {}
         anime = detail.get("anime") or {}
@@ -998,15 +1008,17 @@ def _load_staff_va_index():
                 if not isinstance(s, (list, tuple)) or not s:
                     continue
                 pid = str(s[0])
+                pos = str(s[1]).strip() if len(s) > 1 and s[1] is not None else ""
                 e = idx.get(pid)
                 if e is None:
-                    e = [set(), False, False]
+                    e = [{}, {}, False, False]
                     idx[pid] = e
-                e[0].add(sid_s)
-                e[1] = True
+                _merge_role_value(e[0], sid_s, pos)
+                e[2] = True
             for c in (v.get("characters") or []):
                 if not isinstance(c, (list, tuple)) or len(c) < 2:
                     continue
+                cid = str(c[0]) if c[0] is not None else ""
                 vas = c[1] if isinstance(c[1], (list, tuple)) else [c[1]]
                 for pid in vas:
                     if pid is None:
@@ -1014,59 +1026,116 @@ def _load_staff_va_index():
                     pid = str(pid)
                     e = idx.get(pid)
                     if e is None:
-                        e = [set(), False, False]
+                        e = [{}, {}, False, False]
                         idx[pid] = e
-                    e[0].add(sid_s)
-                    e[2] = True
+                    _merge_role_value(e[1], sid_s, cid)
+                    e[3] = True
         entries = []
         for pid, e in idx.items():
             name = persons.get(pid) or ""
             if not name or name in ("未知", "未知角色"):
                 continue
-            sids = tuple(sorted(e[0], key=lambda x: (len(x), x)))
-            entries.append((pid, str(name), str(name).lower(), sids, bool(e[1]), bool(e[2])))
-        entries.sort(key=lambda x: (-len(x[3]), x[2], x[0]))
+            staff_map, va_map, is_staff, is_va = e
+            all_sids = tuple(sorted(set(staff_map.keys()) | set(va_map.keys()), key=lambda x: (len(x), x)))
+            entries.append((pid, str(name), str(name).lower(), staff_map, va_map, bool(is_staff), bool(is_va), all_sids))
+        entries.sort(key=lambda x: (-len(x[7]), x[2], x[0]))
         cached["key"] = key
         cached["entries"] = entries
-        return entries
+        cached["characters"] = detail.get("characters") or {}
+        return entries, cached["characters"]
 
-def search_staff_va_entries(query, limit=10):
+def search_staff_va_entries(query, mode="both", limit=10, pid=None):
     raw = str(query or "").strip()
-    empty = {"success": True, "query": raw, "subject_ids": [], "persons": []}
-    if not raw:
+    mode = str(mode or "both").lower()
+    if mode not in ("staff", "cast", "both"):
+        mode = "both"
+    pid_filter = "" if pid is None else str(pid).strip()
+    empty = {"success": True, "query": raw, "mode": mode, "subject_ids": [], "persons": [], "subject_roles": {}}
+    if not raw and not pid_filter:
         return empty
-    tokens = [t for t in raw.lower().split() if t]
-    if not tokens:
-        return empty
+    tokens = [t for t in raw.lower().split() if t] if raw else []
     q_compact = "".join(tokens)
-    entries = _load_staff_va_index()
+    entries, char_names = _load_staff_va_index()
     matched = []
-    for pid, name, name_l, sids, is_staff, is_va in entries:
-        if not all(tok in name_l for tok in tokens):
-            continue
-        if name_l == raw.lower() or name_l.replace(" ", "") == q_compact:
+    for entry in entries:
+        pid, name, name_l, staff_map, va_map, is_staff, is_va, all_sids = entry
+        if pid_filter:
+            if pid != pid_filter:
+                continue
+        else:
+            if not all(tok in name_l for tok in tokens):
+                continue
+        if mode == "staff":
+            if not is_staff or not staff_map:
+                continue
+            sids = tuple(staff_map.keys())
+        elif mode == "cast":
+            if not is_va or not va_map:
+                continue
+            sids = tuple(va_map.keys())
+        else:
+            if not all_sids:
+                continue
+            sids = all_sids
+        if pid_filter:
             tier = 0
-        elif name_l.startswith(tokens[0]):
+        elif raw and (name_l == raw.lower() or name_l.replace(" ", "") == q_compact):
+            tier = 0
+        elif tokens and name_l.startswith(tokens[0]):
             tier = 1
         else:
             tier = 2
-        matched.append((tier, -len(sids), len(name), name_l, pid, name, sids, is_staff, is_va))
+        matched.append((tier, -len(sids), len(name), name_l, pid, name, sids, is_staff, is_va, staff_map, va_map))
     if not matched:
         return empty
     matched.sort(key=lambda x: (x[0], x[1], x[2], x[3], x[4]))
     # 精确同名时只用精确匹配者筛选；否则合并所有名称包含关键词的人员作品
     exact = [m for m in matched if m[0] == 0]
-    chosen = exact if exact else matched
+    chosen = matched if pid_filter else (exact if exact else matched)
     union = set()
     for m in chosen:
         union.update(m[6])
+    subject_roles = {}
+    if mode in ("staff", "both"):
+        for m in chosen:
+            for sid, pos in m[9].items():
+                roles = subject_roles.get(sid)
+                if roles is None:
+                    roles = subject_roles[sid] = {}
+                arr = roles.get("positions")
+                if arr is None:
+                    arr = roles["positions"] = []
+                vals = [pos] if isinstance(pos, str) else pos
+                for val in vals:
+                    if val and val not in arr:
+                        arr.append(val)
+    if mode in ("cast", "both"):
+        for m in chosen:
+            for sid, cids in m[10].items():
+                roles = subject_roles.get(sid)
+                if roles is None:
+                    roles = subject_roles[sid] = {}
+                arr = roles.get("characters")
+                if arr is None:
+                    arr = roles["characters"] = []
+                vals = [cids] if isinstance(cids, str) else cids
+                for cid in vals:
+                    if cid and not any(x[0] == cid for x in arr):
+                        arr.append([cid, char_names.get(cid) or "未知角色"])
+    for sid, roles in list(subject_roles.items()):
+        if not roles.get("positions"):
+            roles.pop("positions", None)
+        if not roles.get("characters"):
+            roles.pop("characters", None)
+        if not roles:
+            subject_roles.pop(sid, None)
     try:
         lim = max(1, min(int(limit or 10), 30))
     except (TypeError, ValueError):
         lim = 10
     person_hits = []
     for m in matched[:lim]:
-        _, _, _, _, pid, name, sids, is_staff, is_va = m
+        _, _, _, _, pid, name, sids, is_staff, is_va, _, _ = m
         person_hits.append({
             "pid": pid,
             "name": name,
@@ -1075,7 +1144,7 @@ def search_staff_va_entries(query, limit=10):
             "va": is_va,
             "sids": list(sids),
         })
-    return {"success": True, "query": raw, "subject_ids": sorted(union), "persons": person_hits}
+    return {"success": True, "query": raw, "mode": mode, "subject_ids": sorted(union), "persons": person_hits, "subject_roles": subject_roles}
 
 def load_user_watched():
     try:
@@ -2846,10 +2915,10 @@ class Api:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    # 标题栏搜索：按制作人员 / 声优名称匹配作品
-    def search_staff_va(self, query, limit=10):
+    # 标题栏搜索：按制作人员(staff) / 声优(cast)名称匹配作品，并附带职位 / 出演角色
+    def search_staff_va(self, query, mode="both", limit=10, pid=None):
         try:
-            return search_staff_va_entries(query, limit)
+            return search_staff_va_entries(query, mode, limit, pid)
         except Exception as e:
             return {"success": False, "error": str(e)}
 
