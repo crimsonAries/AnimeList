@@ -6264,6 +6264,31 @@ function applyGlobalSearchFilter() {
   if (gsi) { try { gsi.focus(); } catch (e) {} }
 }
 
+function applyTitleSearchMatch(sid) {
+  const sidStr = String(sid || '').trim();
+  if (!sidStr) return;
+  const meta = state.metaBySid.get(sidStr) || {};
+  const brief = briefOf(sidStr) || {};
+  const title = String(meta.title || brief.title || titleOf(sidStr) || '').trim();
+  if (!title) return;
+  state.searchMode = 'title';
+  try { localStorage.setItem('al47_search_mode', 'title'); } catch (e) {}
+  applySearchModeUI();
+  state.globalQuery = title;
+  const gsi = $('#global-search-input');
+  if (gsi) gsi.value = title;
+  resetStaffVaSearch();
+  syncEditingTagFromDraft();
+  const tag = commitSearchInput({ render: false });
+  state.groupExpandAll = true;
+  state.groupExpandHidden.clear();
+  if (state.module !== 'rank') switchModule('rank', { instant: true });
+  renderRanking();
+  const dd = $('#search-dropdown');
+  if (dd) dd.classList.add('hidden');
+  return tag;
+}
+
 function applyPersonSearch(person) {
   if (!person) return;
   const mode = state.searchMode;
@@ -6281,6 +6306,8 @@ function applyPersonSearch(person) {
   syncEditingTagFromDraft();
   const tag = commitSearchInput({ render: false });
   if (tag && tag.mode !== 'title') ensureTagStaffResult(tag, true);
+  state.groupExpandAll = true;
+  state.groupExpandHidden.clear();
   if (state.module !== 'rank') switchModule('rank', { instant: true });
   renderRanking();
   const dd = $('#search-dropdown');
@@ -7340,7 +7367,7 @@ function bindEvents() {
     }
     const hit = e.target.closest('[data-search-sid]');
     if (hit) {
-      if (state.searchEditingId || String(state.globalQuery || '').trim()) commitSearchInput();
+      applyTitleSearchMatch(hit.dataset.searchSid);
       selectSubject(hit.dataset.searchSid);
       dropdown.classList.add('hidden');
     }
