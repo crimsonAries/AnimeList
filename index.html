@@ -2546,53 +2546,49 @@ body[data-theme="light"] {
   0% { background-position: 0% 50%; }
   100% { background-position: 150% 50%; }
 }
-/* Ring is drawn by two stacked pseudo-elements layered above every child (including
-   the hovered mode button) so the edge can never be covered by a child background.
-   Both hover and focus use the same crisp 1px ring inside the control bounds.
-   Stacking two identical 1px rings doubles the anti-aliased corner coverage, which
-   makes rounded corners continuous instead of looking dotted/faded. */
-.global-search.search-combo::before,
+/* Ring is drawn like a real 1px CSS border (border-box + padding-box mask), layered
+   above every child so it can never be covered by a child background. Hover and
+   focus both use the same 1px ring, and its geometry sits exactly on the original
+   border box line instead of being inset inside the control. */
 .global-search.search-combo::after,
-.global-search.local-search::before,
 .global-search.local-search::after {
   content: '';
   position: absolute;
-  padding: 1px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
   background-image: var(--search-ring-gradient);
   background-size: 300% 100%;
   background-repeat: repeat;
+  background-origin: border-box;
+  background-clip: border-box;
   background-position: 0% 50%;
   animation: searchNeonShift 3.4s linear infinite;
   animation-play-state: paused;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box;
   -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box;
   mask-composite: exclude;
   opacity: 0;
   transition: opacity .16s ease;
   pointer-events: none;
   z-index: 8;
 }
-.global-search.search-combo::before,
+/* combo wrapper has a 1px border: -1px puts the gradient ring over that exact border box */
 .global-search.search-combo::after {
-  inset: 0;
-  border-radius: 0 11px 0 11px;
+  inset: -1px;
+  border-radius: 0 12px 0 12px;
 }
-.global-search.local-search::before,
+/* schedule / plan search input is 34px high with a 1px border: cover the same box */
 .global-search.local-search::after {
-  left: 1px;
-  right: 1px;
-  top: 1px;
-  height: 32px;
-  border-radius: 0 11px 0 11px;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 34px;
+  border-radius: 0 12px 0 12px;
 }
-.global-search.search-combo:hover::before,
 .global-search.search-combo:hover::after,
-.global-search.search-combo:focus-within::before,
 .global-search.search-combo:focus-within::after,
-.global-search.local-search:hover::before,
 .global-search.local-search:hover::after,
-.global-search.local-search:focus-within::before,
 .global-search.local-search:focus-within::after {
   opacity: 1;
   animation-play-state: running;
