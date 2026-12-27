@@ -2635,8 +2635,8 @@ body.window-morphing .app {
   padding: 0;
   line-height: 1;
 }
-.group-chevron svg { display: block; width: 14px; height: 14px; }
-/* Inherits the exact .group-chevron box, dark/light colors and 14px SVG icon. */
+.group-chevron svg { display: block; width: 16px; height: 16px; }
+/* Inherits the exact .group-chevron box, dark/light colors and 16px SVG icon. */
 .list-expand-all {
   justify-self: start;
   align-self: center;
@@ -3088,6 +3088,7 @@ const state = {
   expandedYear: null,
   expandedInit: {},
   groupExpandAll: null,
+  groupExpandHidden: new Set(),
   selectedSid: null,
   detailCache: new Map(),
   detailPending: new Set(),
@@ -3322,6 +3323,7 @@ function hydratePayload(payload) {
   state.expandedYear = null;
   state.expandedInit = {};
   state.groupExpandAll = null;
+  state.groupExpandHidden = new Set();
   state.metaBySid = new Map();
   state.loadError = '';
   state._unifiedBase = null;
@@ -3941,6 +3943,7 @@ function addTagFilter(tag) {
   }
   state.filters.tags.push(name);
   state.groupExpandAll = true;
+  state.groupExpandHidden.clear();
   syncInspectorTagStates();
   renderRanking();
   toast(`已添加标签筛选：${name}`, 'success');
@@ -3957,6 +3960,7 @@ function resetSearchState() {
   state.search = '';
   state.globalQuery = '';
   state.groupExpandAll = null;
+  state.groupExpandHidden.clear();
   const gi = $('#global-search-input');
   if (gi) gi.value = '';
   const dd = $('#search-dropdown');
@@ -4161,7 +4165,7 @@ function renderRankList(box, view, groups) {
   const expandedKey = expandedTarget ? expandedTarget.key : null;
   const expandAllMode = state.groupExpandAll === true;
   const expandNoneMode = state.groupExpandAll === false;
-  const isGroupExpanded = (g) => expandAllMode || (!expandNoneMode && expandedKey === g.key);
+  const isGroupExpanded = (g) => !expandNoneMode && (expandAllMode ? !state.groupExpandHidden.has(g.key) : expandedKey === g.key);
   const allExpandedNow = groups.every(isGroupExpanded);
   // Estimate card heights so off-screen groups can skip layout/paint via
   // content-visibility: auto, keeping expand-all / long lists responsive.
@@ -4224,7 +4228,7 @@ function renderRankList(box, view, groups) {
   }).join('');
   const expandTitle = allExpandedNow ? '收起全部' : '展开全部';
   const header = `<div class="list-head">
-    <button type="button" class="group-chevron list-expand-all${allExpandedNow ? ' is-expanded' : ''}" data-expand-all="${allExpandedNow ? 'collapse' : 'expand'}" title="${expandTitle}" aria-label="${expandTitle}" aria-pressed="${allExpandedNow ? 'true' : 'false'}">${chevronSvg(allExpandedNow ? 'up' : 'down')}</button>
+    <button type="button" class="group-chevron list-expand-all${allExpandedNow ? ' is-expanded' : ''}" data-expand-all="${allExpandedNow ? 'collapse' : 'expand'}" title="${expandTitle}" aria-label="${expandTitle}" aria-pressed="${allExpandedNow ? 'true' : 'false'}">${chevronSvg(allExpandedNow ? 'down' : 'right')}</button>
     <span>名次</span><span>作品</span><span>评分</span><span class="col-heat">热度</span>
     <span class="col-cnt">评分人数</span><span class="col-std">标准差</span><span class="col-rec">推荐分</span>
   </div>`;
@@ -5551,6 +5555,7 @@ function setSearchMode(next) {
     if (state.module === 'rank') {
       state.search = q;
       state.groupExpandAll = true;
+      state.groupExpandHidden.clear();
       renderRanking();
     }
     if (m.id !== 'title') scheduleStaffVaSearch(q, 0);
@@ -5851,6 +5856,7 @@ function applyGlobalSearchFilter() {
   state.search = q;
   state.globalQuery = q;
   state.groupExpandAll = true;
+  state.groupExpandHidden.clear();
   if (mode === 'title') resetStaffVaSearch();
   switchModule('rank');
   renderRanking();
@@ -5873,6 +5879,7 @@ function applyPersonSearch(person) {
   state.globalQuery = name;
   state.search = name;
   state.groupExpandAll = true;
+  state.groupExpandHidden.clear();
   if (gsi) gsi.value = name;
   clearTimeout(staffVaTimer);
   staffVaSeq++;
@@ -6724,6 +6731,7 @@ function bindEvents() {
       if (!btn) return;
       const collapse = btn.dataset.expandAll === 'collapse';
       state.groupExpandAll = !collapse;
+      state.groupExpandHidden.clear();
       renderRanking();
     });
   }
@@ -6753,14 +6761,22 @@ function bindEvents() {
       const rowsEl = card ? card.querySelector('.rank-rows') : null;
       const wasExpanded = !!rowsEl;
       const targetKey = toggle.dataset.toggleGroup || '';
-      const wasExpandAll = state.groupExpandAll === true;
+      // In all-expanded mode, clicking a group toggles only that group (so the
+      // clicked expanded group really closes while others keep their state).
+      if (state.groupExpandAll === true) {
+        if (wasExpanded) state.groupExpandHidden.add(targetKey);
+        else state.groupExpandHidden.delete(targetKey);
+        renderRanking();
+        rankContent.scrollTop = top;
+        return;
+      }
       const year = Number(toggle.dataset.groupYear);
       const label = toggle.dataset.groupLabel;
-      // Clicking one group always returns to the original accordion behavior:
-      // the clicked group becomes the only open group (closing all others).
-      const willExpand = wasExpandAll ? true : !wasExpanded;
+      // Normal single-group mode keeps the original accordion behavior.
+      const willExpand = !wasExpanded;
       const applyToggle = () => {
         state.groupExpandAll = null;
+        state.groupExpandHidden.clear();
         if (state.yearMode) {
           state.expandedYear = willExpand ? year : null;
           state.expandedInit.year = true;
@@ -6768,7 +6784,7 @@ function bindEvents() {
           state.expandedQuarter = willExpand ? { year, label } : null;
           state.expandedInit.quarter = true;
         }
-        renderRanking(wasExpandAll ? null : 'group');
+        renderRanking('group');
         if (willExpand && state.rankingMode === 'list' && !state.search.trim()) {
           let targetCard = null;
           for (const card of rankContent.querySelectorAll('.group-card')) {
@@ -6818,8 +6834,8 @@ function bindEvents() {
     state.globalQuery = val;
     if (state.module === 'rank') {
       state.search = val;
-      if (val.trim()) state.groupExpandAll = true;
-      else if (hadSearch) state.groupExpandAll = null;
+      if (val.trim()) { state.groupExpandAll = true; state.groupExpandHidden.clear(); }
+      else if (hadSearch) { state.groupExpandAll = null; state.groupExpandHidden.clear(); }
       renderRanking();
     }
     scheduleStaffVaSearch(val);
