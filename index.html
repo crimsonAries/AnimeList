@@ -2419,7 +2419,9 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
   border-radius: 0 12px 0 12px !important;
   background: var(--v-input-bg, var(--bg-soft));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
-  transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
+  /* keep the same transition timing as .search-input so all three search boxes
+     show the exact same ring appearance cross-fade */
+  transition: background .22s ease, box-shadow .22s ease, border-color .22s ease;
 }
 .global-search.search-combo:hover,
 .global-search.search-combo:focus-within {
@@ -2546,16 +2548,17 @@ body[data-theme="light"] {
   0% { background-position: 0% 50%; }
   100% { background-position: 150% 50%; }
 }
-/* Ring is drawn like a real 1px CSS border (border-box + padding-box mask), layered
-   above every child so it can never be covered by a child background. Hover and
-   focus both use the same 1px ring, and its geometry sits exactly on the original
-   border box line instead of being inset inside the control. */
+/* Ring is a 1.5px padding ring cut out with a content-box mask, layered above every
+   child so it can never be covered by a child background. Hover and focus use the
+   same 1.5px ring, and its outer edge sits exactly on the original border box line.
+   Using padding (not border-width) keeps the 1.5px thickness from being floored to
+   1px by Chromium's border snapping. */
 .global-search.search-combo::after,
 .global-search.local-search::after {
   content: '';
   position: absolute;
   box-sizing: border-box;
-  border: 1px solid transparent;
+  padding: 1.5px;
   background-image: var(--search-ring-gradient);
   background-size: 300% 100%;
   background-repeat: repeat;
@@ -2564,9 +2567,9 @@ body[data-theme="light"] {
   background-position: 0% 50%;
   animation: searchNeonShift 3.4s linear infinite;
   animation-play-state: paused;
-  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
   opacity: 0;
   transition: opacity .16s ease;
