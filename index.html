@@ -1088,6 +1088,7 @@ button.chip:hover { border-color: var(--cyan); color: var(--cyan); transform: tr
 .group-progress { font-family: var(--font-display); font-weight: 600; letter-spacing: .2px; }
 .rank-rows { border-top: 1px solid var(--v-soft-line); overflow: hidden; }
 .group-card.is-collapsing .rank-rows { animation: rowsFold .18s var(--ease-in) both; pointer-events: none; }
+.group-card.is-opening .rank-rows { animation: rowsOpen .34s var(--ease-out) both; pointer-events: none; }
 .list-head {
   background: var(--v-grad-thead); border: 1px solid var(--glass-edge); border-radius: 2px 0 0 2px;
   clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
@@ -1393,7 +1394,7 @@ body[data-theme="light"] .plan-card.dragging { opacity: .5; }
 @keyframes rowsOpen {
   from { opacity: 0; max-height: 0; transform: translateY(-6px); }
   60% { opacity: 1; }
-  to { opacity: 1; max-height: 3600px; transform: none; }
+  to { opacity: 1; max-height: var(--open-h, 3600px); transform: none; }
 }
 @keyframes rowsFold {
   from { opacity: 1; max-height: var(--collapse-h, 900px); transform: none; }
@@ -4153,8 +4154,93 @@ function searchRoleTagsHtml(sid) {
   return '';
 }
 
+let lastRankListGroups = [];
+
+function rankRowHtml(item, pos) {
+  const sid = String(item.subject_id);
+  const watched = state.watched.has(sid);
+  const selected = state.selectedSid === sid;
+  const score = getItemScore(item);
+  const scStr = item.score_str && item.score_str !== 'N/A' ? item.score_str : (score != null ? scoreNum(score) : '—');
+  const scoreKey = scoreGradeKey(item);
+  const heatKey = heatTierKey(item);
+  const ratingKey = animeGradeKey(item);
+  const recColor = recommendColorKey(ratingKey, scoreKey, heatKey);
+  const pctMode = state.pctMode;
+  const overall = item.overall_rank && item.overall_rank < 999999 ? `总${item.overall_rank}` : '未上榜';
+  const rankSub = pctMode && item.pct_rank != null ? pctText(item.pct_rank) : overall;
+  const pop = popDeltaValue(item);
+  const heatDeltaText = `${pop.delta != null ? (pop.delta >= 0 ? '+' : '') + fmtInt(pop.delta) : '—'}${pop.pct != null ? ' ' + (pop.pct >= 0 ? '+' : '') + pop.pct.toFixed(1) + '%' : ''}`;
+  const heatSub = pctMode && item.pct_pop != null
+    ? `<span class="heat-sub sub">${pctText(item.pct_pop)}</span>`
+    : `<span class="heat-sub sub">${esc(heatDeltaText)}</span>`;
+  const scoreDelta = scoreDeltaValue(item);
+  const scoreSub = pctMode && item.pct_score != null ? `<span class="pct-sub">${pctText(item.pct_score)}</span>` : (scoreDelta != null ? scoreDeltaHtml(scoreDelta) : '<span class="delta flat">—</span>');
+  const stdText = item.std != null ? Number(item.std).toFixed(2) : '—';
+  const recText = item.rec_score != null ? Number(item.rec_score).toFixed(2) : '—';
+  const badges = [];
+  if (item.is_compilation) badges.push('<span class="rank-badge">总集</span>');
+  if (item.is_short_mv) badges.push('<span class="rank-badge">短片</span>');
+  if (item.is_cn) badges.push('<span class="rank-badge">国产</span>');
+  if (item.is_western) badges.push('<span class="rank-badge">欧美</span>');
+  if (item.is_r18) badges.push('<span class="rank-badge">里番</span>');
+  const roleTags = searchRoleTagsHtml(sid);
+  return `<div class="rank-row ${watched ? 'watched' : ''} ${selected ? 'selected' : ''}" data-sid="${esc(sid)}">
+    <button class="watch-toggle" data-watch="${esc(sid)}" title="切换已看">✓</button>
+    <span class="rank-pos"><span class="rank-pos-main tone-${ratingKey}">${pos}</span><span class="rank-pos-sub">${esc(rankSub)}</span></span>
+    <span class="rank-title-cell"><span class="rank-title" title="${esc(item.title || '')}">${esc(item.title || '—')}</span>${roleTags}${watched ? '<span class="rank-watched">已看</span>' : ''}${badges.join('')}</span>
+    <span class="score-cell col-score"><span class="score-value tone-${scoreKey}">${esc(scStr)}</span>${scoreSub}</span>
+    <span class="heat-cell num col-heat tone-${heatKey || 'none'}"><span>${fmtInt(item.pop_count)}</span>${heatSub}</span>
+    <span class="num-cell muted col-cnt"><span>${fmtInt(item.score_cnt)}</span>${pctMode && item.pct_cnt != null ? `<span class="sub">${pctText(item.pct_cnt)}</span>` : ''}</span>
+    <span class="num-cell muted col-std"><span>${stdText}</span>${pctMode && item.pct_std != null ? `<span class="sub">${pctText(item.pct_std)}</span>` : ''}</span>
+    <span class="num-cell col-rec"><span class="rec-cell tone-${recColor || 'none'}">${recText}</span>${pctMode && item.pct_rec != null ? `<span class="sub">${pctText(item.pct_rec)}</span>` : ''}</span>
+  </div>`;
+}
+
+function buildRankRowsHtml(g) {
+  return (g && Array.isArray(g.items) ? g.items : []).map(({ item, pos }) => rankRowHtml(item, pos)).join('');
+}
+
+function isAllRankGroupsExpanded(groups) {
+  if (!groups || !groups.length) return false;
+  if (state.groupExpandAll === true) return groups.every(g => !state.groupExpandHidden.has(g.key));
+  if (state.groupExpandAll === false) return false;
+  const target = resolveExpandedTarget(groups);
+  return !!target && groups.every(g => g.key === target.key);
+}
+
+function syncListExpandButton() {
+  const btn = document.querySelector('#rank-header-slot [data-expand-all]');
+  const groups = lastRankListGroups || [];
+  if (!btn || !groups.length) return;
+  const allExpandedNow = isAllRankGroupsExpanded(groups);
+  const title = allExpandedNow ? '收起全部' : '展开全部';
+  btn.classList.toggle('is-expanded', allExpandedNow);
+  btn.dataset.expandAll = allExpandedNow ? 'collapse' : 'expand';
+  btn.title = title;
+  btn.setAttribute('aria-label', title);
+  btn.setAttribute('aria-pressed', allExpandedNow ? 'true' : 'false');
+  btn.innerHTML = chevronSvg(allExpandedNow ? 'down' : 'right');
+}
+
+function setGroupCardSizeEstimate(card, expanded, itemCount) {
+  if (!card) return;
+  const head = card.querySelector('.group-head');
+  const headH = head ? Math.max(24, head.getBoundingClientRect().height) : 46;
+  const rowEl = card.querySelector('.rank-row') || document.querySelector('#rank-content .rank-row');
+  const rowH = rowEl ? Math.max(20, rowEl.getBoundingClientRect().height) : 36;
+  const est = Math.ceil(expanded ? (headH + 3 + Math.max(0, itemCount) * rowH) : (headH + 2));
+  card.style.setProperty('contain-intrinsic-size', `auto ${est}px`);
+}
+
+function setGroupChevron(card, expanded) {
+  const chev = card ? card.querySelector('.group-head .group-chevron') : null;
+  if (chev) chev.innerHTML = chevronSvg(expanded ? 'down' : 'right');
+}
+
 function renderRankList(box, view, groups) {
   const headerSlot = $('#rank-header-slot');
+  lastRankListGroups = groups;
   if (!groups.length) {
     if (headerSlot) headerSlot.innerHTML = '';
     box.innerHTML = '<div class="empty-state">当前筛选条件下没有作品，试试关闭部分筛选条件。</div>';
@@ -4177,46 +4263,7 @@ function renderRankList(box, view, groups) {
     const expanded = isGroupExpanded(g);
     const estH = Math.ceil(expanded ? (headEst + 3 + g.items.length * rowEst) : (headEst + 2));
     const watchedCount = g.items.filter(x => state.watched.has(String(x.item.subject_id))).length;
-    const rows = g.items.map(({ item, pos }) => {
-      const sid = String(item.subject_id);
-      const watched = state.watched.has(sid);
-      const selected = state.selectedSid === sid;
-      const score = getItemScore(item);
-      const scStr = item.score_str && item.score_str !== 'N/A' ? item.score_str : (score != null ? scoreNum(score) : '—');
-      const scoreKey = scoreGradeKey(item);
-      const heatKey = heatTierKey(item);
-      const ratingKey = animeGradeKey(item);
-      const recColor = recommendColorKey(ratingKey, scoreKey, heatKey);
-      const pctMode = state.pctMode;
-      const overall = item.overall_rank && item.overall_rank < 999999 ? `总${item.overall_rank}` : '未上榜';
-      const rankSub = pctMode && item.pct_rank != null ? pctText(item.pct_rank) : overall;
-      const pop = popDeltaValue(item);
-      const heatDeltaText = `${pop.delta != null ? (pop.delta >= 0 ? '+' : '') + fmtInt(pop.delta) : '—'}${pop.pct != null ? ' ' + (pop.pct >= 0 ? '+' : '') + pop.pct.toFixed(1) + '%' : ''}`;
-      const heatSub = pctMode && item.pct_pop != null
-        ? `<span class="heat-sub sub">${pctText(item.pct_pop)}</span>`
-        : `<span class="heat-sub sub">${esc(heatDeltaText)}</span>`;
-      const scoreDelta = scoreDeltaValue(item);
-      const scoreSub = pctMode && item.pct_score != null ? `<span class="pct-sub">${pctText(item.pct_score)}</span>` : (scoreDelta != null ? scoreDeltaHtml(scoreDelta) : '<span class="delta flat">—</span>');
-      const stdText = item.std != null ? Number(item.std).toFixed(2) : '—';
-      const recText = item.rec_score != null ? Number(item.rec_score).toFixed(2) : '—';
-      const badges = [];
-      if (item.is_compilation) badges.push('<span class="rank-badge">总集</span>');
-      if (item.is_short_mv) badges.push('<span class="rank-badge">短片</span>');
-      if (item.is_cn) badges.push('<span class="rank-badge">国产</span>');
-      if (item.is_western) badges.push('<span class="rank-badge">欧美</span>');
-      if (item.is_r18) badges.push('<span class="rank-badge">里番</span>');
-      const roleTags = searchRoleTagsHtml(sid);
-      return `<div class="rank-row ${watched ? 'watched' : ''} ${selected ? 'selected' : ''}" data-sid="${esc(sid)}">
-        <button class="watch-toggle" data-watch="${esc(sid)}" title="切换已看">✓</button>
-        <span class="rank-pos"><span class="rank-pos-main tone-${ratingKey}">${pos}</span><span class="rank-pos-sub">${esc(rankSub)}</span></span>
-        <span class="rank-title-cell"><span class="rank-title" title="${esc(item.title || '')}">${esc(item.title || '—')}</span>${roleTags}${watched ? '<span class="rank-watched">已看</span>' : ''}${badges.join('')}</span>
-        <span class="score-cell col-score"><span class="score-value tone-${scoreKey}">${esc(scStr)}</span>${scoreSub}</span>
-        <span class="heat-cell num col-heat tone-${heatKey || 'none'}"><span>${fmtInt(item.pop_count)}</span>${heatSub}</span>
-        <span class="num-cell muted col-cnt"><span>${fmtInt(item.score_cnt)}</span>${pctMode && item.pct_cnt != null ? `<span class="sub">${pctText(item.pct_cnt)}</span>` : ''}</span>
-        <span class="num-cell muted col-std"><span>${stdText}</span>${pctMode && item.pct_std != null ? `<span class="sub">${pctText(item.pct_std)}</span>` : ''}</span>
-        <span class="num-cell col-rec"><span class="rec-cell tone-${recColor || 'none'}">${recText}</span>${pctMode && item.pct_rec != null ? `<span class="sub">${pctText(item.pct_rec)}</span>` : ''}</span>
-      </div>`;
-    }).join('');
+    const rows = buildRankRowsHtml(g);
     return `<div class="group-card" data-gkey="${esc(g.key)}" style="--gi:${Math.min(gIdx, 7)};content-visibility:auto;contain-intrinsic-size:auto ${estH}px">
       <div class="group-head" data-toggle-group="${esc(g.key)}" data-group-year="${g.year}" data-group-label="${esc(g.label)}">
         <span class="group-chevron">${chevronSvg(expanded ? 'down' : 'right')}</span>
@@ -6761,13 +6808,66 @@ function bindEvents() {
       const rowsEl = card ? card.querySelector('.rank-rows') : null;
       const wasExpanded = !!rowsEl;
       const targetKey = toggle.dataset.toggleGroup || '';
-      // In all-expanded mode, clicking a group toggles only that group (so the
-      // clicked expanded group really closes while others keep their state).
+      // In all-expanded mode, clicking a group toggles only that group with a
+      // local DOM update + animation (no full-list re-render).
       if (state.groupExpandAll === true) {
-        if (wasExpanded) state.groupExpandHidden.add(targetKey);
-        else state.groupExpandHidden.delete(targetKey);
-        renderRanking();
-        rankContent.scrollTop = top;
+        const groups = lastRankListGroups || [];
+        const group = groups.find(g => g.key === targetKey);
+        if (!card || !group) {
+          if (wasExpanded) state.groupExpandHidden.add(targetKey);
+          else state.groupExpandHidden.delete(targetKey);
+          renderRanking();
+          rankContent.scrollTop = top;
+          return;
+        }
+        if (wasExpanded) {
+          const finishCollapse = () => {
+            state.groupExpandHidden.add(targetKey);
+            const keepTop = rankContent.scrollTop;
+            const cur = card.querySelector('.rank-rows');
+            if (cur) cur.remove();
+            card.classList.remove('is-collapsing');
+            card.style.removeProperty('--collapse-h');
+            delete toggle.dataset.busy;
+            setGroupChevron(card, false);
+            setGroupCardSizeEstimate(card, false, group.items.length);
+            syncListExpandButton();
+            rankContent.scrollTop = keepTop;
+          };
+          if (motionOK && rowsEl) {
+            toggle.dataset.busy = '1';
+            card.style.setProperty('--collapse-h', Math.max(40, rowsEl.scrollHeight) + 'px');
+            card.classList.add('is-collapsing');
+            setTimeout(() => {
+              if (!card.isConnected) return;
+              finishCollapse();
+            }, 185);
+          } else {
+            finishCollapse();
+          }
+        } else {
+          state.groupExpandHidden.delete(targetKey);
+          const keepTop = rankContent.scrollTop;
+          const rowsWrap = document.createElement('div');
+          rowsWrap.className = 'rank-rows';
+          rowsWrap.innerHTML = buildRankRowsHtml(group);
+          card.appendChild(rowsWrap);
+          setGroupChevron(card, true);
+          setGroupCardSizeEstimate(card, true, group.items.length);
+          syncListExpandButton();
+          if (motionOK) {
+            toggle.dataset.busy = '1';
+            card.style.setProperty('--open-h', Math.max(40, rowsWrap.scrollHeight) + 'px');
+            card.classList.add('is-opening');
+            setTimeout(() => {
+              if (!card.isConnected) return;
+              card.classList.remove('is-opening');
+              card.style.removeProperty('--open-h');
+              delete toggle.dataset.busy;
+            }, 360);
+          }
+          rankContent.scrollTop = keepTop;
+        }
         return;
       }
       const year = Number(toggle.dataset.groupYear);
