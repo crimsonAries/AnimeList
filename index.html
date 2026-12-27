@@ -2644,6 +2644,27 @@ body.window-morphing .app {
   padding: 0;
   cursor: pointer;
 }
+
+/* editable multi-value search chips */
+.chip.search-chip { padding: 0; gap: 0; }
+.chip.search-chip:hover { border-color: var(--cyan); }
+.chip.search-chip .chip-edit,
+.chip.search-chip .chip-x {
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.chip.search-chip .chip-edit { padding: 0 4px 0 12px; gap: 5px; white-space: nowrap; }
+.chip.search-chip .chip-label { padding: 0 12px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.chip.search-chip .chip-x { padding: 0 10px 0 4px; color: var(--muted); font-size: 12px; line-height: 1; }
+.chip.search-chip .chip-x:hover { color: var(--pink); }
+.chip.search-chip .chip-edit:hover { color: var(--cyan); }
 </style>
 </head>
 <body>
@@ -3081,7 +3102,10 @@ const state = {
   yearBounds: { min: 1999, max: CURRENT_YEAR + 2 },
   maxRank: 60,
   _unifiedBase: null,
-  search: '',
+  searchTags: [],
+  searchEditingId: null,
+  searchEditBackup: null,
+  searchTagSeq: 0,
   globalQuery: '',
   searchMode: 'title',
   staffVa: { query: '', mode: '', subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: '', error: '' },
@@ -3325,6 +3349,12 @@ function hydratePayload(payload) {
   state.expandedInit = {};
   state.groupExpandAll = null;
   state.groupExpandHidden = new Set();
+  state.searchTags = [];
+  state.searchEditingId = null;
+  state.searchEditBackup = null;
+  state.globalQuery = '';
+  const searchInputEl = $('#global-search-input');
+  if (searchInputEl) searchInputEl.value = '';
   state.metaBySid = new Map();
   state.loadError = '';
   state._unifiedBase = null;
@@ -3476,19 +3506,7 @@ function matchesFilters(item, year, pos, future, skipRank) {
       if (!names.has(String(tag).trim().toLowerCase())) return false;
     }
   }
-  if (state.search) {
-    const raw = state.search.trim();
-    const q = raw.toLowerCase();
-    if (q) {
-      if (state.searchMode === 'title') {
-        if (!String(item.title || '').toLowerCase().includes(q)) return false;
-      } else {
-        const sv = state.staffVa;
-        const sid = String(item.subject_id);
-        if (!(sv && sv.query === raw && sv.mode === state.searchMode && sv.subjectIds && sv.subjectIds.has(sid))) return false;
-      }
-    }
-  }
+  if (!matchesActiveSearch(item)) return false;
   return true;
 }
 
@@ -3691,7 +3709,7 @@ function activeFilterCount() {
   if (f.hideWestern) n++;
   if (f.hideR18) n++;
   if (f.watchedFilter !== 'all') n++;
-  if (state.search.trim()) n++;
+  n += activeSearchCount();
   n += activeFilterTags().length;
   return n;
 }
@@ -3723,7 +3741,19 @@ function renderChips() {
   if (f.rankMin !== 1 || Number(f.rankMax) !== RANK_SLIDER_MAX) chips.push(`<button class="chip" data-clear="rank">名次 <b>${rankRangeText(f)}</b> ×</button>`);
   if (!isFullYearRange(f)) chips.push(`<button class="chip" data-clear="year">年份 <b>${esc(yearRangeLabel(f))}</b> ×</button>`);
   if (f.minCntPct > 0) chips.push(`<button class="chip" data-clear="score">评分人数 <b>前 ${100 - f.minCntPct}%</b> ×</button>`);
-  if (state.search.trim()) chips.push(`<button class="chip" data-clear="search">${esc(getSearchModeMeta(state.searchMode).label)} <b>${esc(state.search.trim())}</b> ×</button>`);
+  for (const tag of state.searchTags) {
+    const text = String(tag.text || '').trim();
+    if (!text) continue;
+    const label = getSearchModeMeta(tag.mode).label;
+    chips.push(`<span class="chip search-chip"><button type="button" class="chip-edit" data-edit-search="${esc(tag.id)}" title="点击编辑">${esc(label)} <b>${esc(text)}</b></button><button type="button" class="chip-x" data-remove-search="${esc(tag.id)}" title="移除" aria-label="移除">×</button></span>`);
+  }
+  if (state.searchEditingId == null) {
+    const draft = String(state.globalQuery || '').trim();
+    if (draft) {
+      const label = getSearchModeMeta(state.searchMode).label;
+      chips.push(`<span class="chip search-chip"><span class="chip-label">${esc(label)} <b>${esc(draft)}</b></span><button type="button" class="chip-x" data-clear-search-draft="1" title="清除" aria-label="清除">×</button></span>`);
+    }
+  }
   for (const tag of activeFilterTags()) chips.push(`<button class="chip" data-clear="tag" data-tag="${esc(tag)}">标签 <b>${esc(tag)}</b> ×</button>`);
   $('#filter-chips').innerHTML = chips.join('');
   const cnt = activeFilterCount();
@@ -3788,13 +3818,22 @@ function renderFilterSummary() {
   if (f.hideWestern) hidden.push('欧美');
   if (f.hideR18) hidden.push('里番');
   const yearText = yearRangeLabel(f);
+  const searchParts = [];
+  for (const tag of state.searchTags) {
+    const text = String(tag.text || '').trim();
+    if (text) searchParts.push(`${getSearchModeMeta(tag.mode).label} ${text}`);
+  }
+  if (state.searchEditingId == null) {
+    const draft = String(state.globalQuery || '').trim();
+    if (draft) searchParts.push(`${getSearchModeMeta(state.searchMode).label} ${draft}`);
+  }
   const parts = [
     `名次 ${rankRangeText(f)}`,
     `年份 ${yearText}`,
     `评分人数 ${f.minCntPct > 0 ? '前 ' + (100 - f.minCntPct) + '%' : '不限'}`,
     `隐藏：${hidden.length ? hidden.join('、') : '无'}`,
     f.watchedFilter !== 'all' ? `观看：${f.watchedFilter === 'watched' ? '已看' : '未看'}` : '',
-    state.search.trim() ? `${getSearchModeMeta(state.searchMode).label}：${state.search.trim()}` : '',
+    searchParts.length ? `搜索：${searchParts.join('、')}` : '',
     activeFilterTags().length ? `标签：${activeFilterTags().join('、')}` : ''
   ].filter(Boolean);
   const sum = $('#filter-summary');
@@ -3957,8 +3996,56 @@ function syncInspectorTagStates() {
   });
 }
 
+function activeSearchTagText(tag) {
+  return String(tag && tag.text || '').trim();
+}
+
+function activeSearchCount() {
+  let n = 0;
+  for (const tag of state.searchTags) {
+    if (activeSearchTagText(tag)) n++;
+  }
+  if (state.searchEditingId == null && String(state.globalQuery || '').trim()) n++;
+  return n;
+}
+
+function hasActiveSearch() {
+  return activeSearchCount() > 0;
+}
+
+function matchesSearchCondition(item, mode, text, result) {
+  const raw = String(text || '').trim();
+  if (!raw) return true;
+  if (mode === 'title') {
+    return String(item.title || '').toLowerCase().includes(raw.toLowerCase());
+  }
+  const sv = result;
+  const sid = String(item.subject_id);
+  return !!(sv && sv.query === raw && sv.mode === mode && sv.subjectIds && sv.subjectIds.has(sid));
+}
+
+function matchesActiveSearch(item) {
+  for (const tag of state.searchTags) {
+    const text = activeSearchTagText(tag);
+    if (!text) continue;
+    if (!matchesSearchCondition(item, tag.mode, text, tag.result)) return false;
+  }
+  if (state.searchEditingId == null) {
+    const draft = String(state.globalQuery || '').trim();
+    if (draft && !matchesSearchCondition(item, state.searchMode, draft, state.staffVa)) return false;
+  }
+  return true;
+}
+
+function currentEditingSearchTag() {
+  if (!state.searchEditingId) return null;
+  return state.searchTags.find(t => t.id === state.searchEditingId) || null;
+}
+
 function resetSearchState() {
-  state.search = '';
+  state.searchTags = [];
+  state.searchEditingId = null;
+  state.searchEditBackup = null;
   state.globalQuery = '';
   state.groupExpandAll = null;
   state.groupExpandHidden.clear();
@@ -4122,36 +4209,65 @@ function renderRanking(fx = null) {
   if (typeof scheduleSliderRefresh === 'function') scheduleSliderRefresh();
 }
 
-function activeSearchRoleMap() {
-  if (state.searchMode === 'title' || !state.search.trim()) return null;
-  const sv = state.staffVa;
-  if (!sv || sv.query !== state.search.trim() || sv.mode !== state.searchMode) return null;
-  return sv.subjectRoles || null;
+function activeSearchRoleEntries() {
+  const entries = [];
+  for (const tag of state.searchTags) {
+    const text = activeSearchTagText(tag);
+    if (!text || (tag.mode !== 'staff' && tag.mode !== 'cast')) continue;
+    const sv = tag.result;
+    if (!sv || sv.query !== text || sv.mode !== tag.mode || !sv.subjectRoles) continue;
+    entries.push({ mode: tag.mode, roles: sv.subjectRoles });
+  }
+  if (state.searchEditingId == null) {
+    const text = String(state.globalQuery || '').trim();
+    if (text && (state.searchMode === 'staff' || state.searchMode === 'cast')) {
+      const sv = state.staffVa;
+      if (sv && sv.query === text && sv.mode === state.searchMode && sv.subjectRoles) {
+        entries.push({ mode: state.searchMode, roles: sv.subjectRoles });
+      }
+    }
+  }
+  return entries;
 }
 
 function searchRoleTagsHtml(sid) {
-  const roleMap = activeSearchRoleMap();
-  if (!roleMap) return '';
-  const roles = roleMap[String(sid)];
-  if (!roles) return '';
-  if (state.searchMode === 'staff') {
-    const positions = Array.isArray(roles.positions) ? roles.positions : [];
-    const shown = positions.slice(0, 4).map(pos => `<span class="rank-role-tag">${esc(pos)}</span>`);
-    if (positions.length > 4) shown.push(`<span class="rank-role-tag">+${positions.length - 4}</span>`);
-    return shown.join('');
+  const entries = activeSearchRoleEntries();
+  if (!entries.length) return '';
+  const key = String(sid);
+  const positions = [];
+  const chars = [];
+  const seenPos = new Set();
+  const seenChar = new Set();
+  for (const entry of entries) {
+    const roles = entry.roles && entry.roles[key];
+    if (!roles) continue;
+    if (entry.mode === 'staff') {
+      for (const pos of (Array.isArray(roles.positions) ? roles.positions : [])) {
+        const text = String(pos || '');
+        if (text && !seenPos.has(text)) { seenPos.add(text); positions.push(text); }
+      }
+    } else {
+      for (const ch of (Array.isArray(roles.characters) ? roles.characters : [])) {
+        const cid = Array.isArray(ch) ? ch[0] : (ch && ch.cid);
+        const name = Array.isArray(ch) ? ch[1] : (ch && ch.name);
+        if (!cid && !name) continue;
+        const k = cid ? 'c:' + cid : 'n:' + String(name || '');
+        if (!seenChar.has(k)) {
+          seenChar.add(k);
+          chars.push({ cid: cid ? String(cid) : '', name: name || '未知角色' });
+        }
+      }
+    }
   }
-  if (state.searchMode === 'cast') {
-    const chars = Array.isArray(roles.characters) ? roles.characters : [];
-    const shown = chars.slice(0, 4).map(ch => {
-      const cid = Array.isArray(ch) ? ch[0] : (ch && ch.cid);
-      const name = Array.isArray(ch) ? ch[1] : (ch && ch.name);
-      if (cid) return `<button type="button" class="rank-role-tag rank-char-link" data-bgm-char="${esc(cid)}" title="在 Bangumi 打开角色页面">${esc(name || '未知角色')}</button>`;
-      return `<span class="rank-role-tag">${esc(name || '未知角色')}</span>`;
-    });
-    if (chars.length > 4) shown.push(`<span class="rank-role-tag">+${chars.length - 4}</span>`);
-    return shown.join('');
+  const items = [];
+  for (const pos of positions) items.push(`<span class="rank-role-tag">${esc(pos)}</span>`);
+  for (const ch of chars) {
+    if (ch.cid) items.push(`<button type="button" class="rank-role-tag rank-char-link" data-bgm-char="${esc(ch.cid)}" title="在 Bangumi 打开角色页面">${esc(ch.name)}</button>`);
+    else items.push(`<span class="rank-role-tag">${esc(ch.name)}</span>`);
   }
-  return '';
+  const shown = items.slice(0, 4);
+  if (items.length > 4) shown.push(`<span class="rank-role-tag">+${items.length - 4}</span>`);
+  return shown.join('');
 }
 
 let lastRankListGroups = [];
@@ -5391,7 +5507,7 @@ async function toggleWatched(sid) {
   else state.watched.add(sid);
   const list = Array.from(state.watched);
   try { await api.saveWatched(list); } catch (e) { toast('保存已看失败：' + e, 'error'); }
-  if (state.module === 'rank' && (state.filters.watchedFilter !== 'all' || state.search.trim())) {
+  if (state.module === 'rank' && (state.filters.watchedFilter !== 'all' || hasActiveSearch())) {
     renderRanking('filter');
   } else {
     $$(`.rank-row[data-sid="${CSS.escape(sid)}"]`).forEach(el => {
@@ -5537,8 +5653,8 @@ function commitModule(mod, animate) {
 
 function switchModule(mod, opts = {}) {
   if (!['rank', 'schedule', 'plan', 'data'].includes(mod)) return;
-  if (mod !== 'rank' && (state.globalQuery || state.search)) {
-    resetSearchState();
+  if (mod !== 'rank' && (state.searchEditingId || String(state.globalQuery || '').trim())) {
+    commitSearchInput();
   }
   const instant = !!(opts && opts.instant) || !motionOK;
   if (mod === state.module) {
@@ -5594,19 +5710,27 @@ function setSearchMode(next) {
   state.searchMode = m.id;
   try { localStorage.setItem('al47_search_mode', m.id); } catch (e) {}
   applySearchModeUI();
-  const q = state.globalQuery.trim();
+  const q = String(state.globalQuery || '').trim();
+  const editingTag = currentEditingSearchTag();
+  if (editingTag) {
+    editingTag.mode = m.id;
+    editingTag.pinnedPid = '';
+    editingTag.result = blankStaffVa();
+  }
   resetStaffVaSearch();
+  syncEditingTagFromDraft();
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
   if (q) {
-    if (state.module === 'rank') {
-      state.search = q;
-      state.groupExpandAll = true;
-      state.groupExpandHidden.clear();
-      renderRanking();
-    }
+    state.groupExpandAll = true;
+    state.groupExpandHidden.clear();
+    if (state.module === 'rank') renderRanking();
     if (m.id !== 'title') scheduleStaffVaSearch(q, 0);
     updateSearchDropdown();
+  } else if (state.module === 'rank') {
+    renderRanking();
+  } else {
+    renderChips();
   }
 }
 
@@ -5679,10 +5803,65 @@ let staffVaTimer = 0;
 let staffVaSeq = 0;
 const staffVaCache = new Map();
 
+function blankStaffVa() {
+  return { query: '', mode: '', subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: '', error: '' };
+}
+
+function cloneStaffVaResult(sv) {
+  const s = sv || {};
+  return {
+    query: String(s.query || ''),
+    mode: String(s.mode || ''),
+    subjectIds: new Set(s.subjectIds ? Array.from(s.subjectIds).map(String) : []),
+    persons: Array.isArray(s.persons) ? s.persons.slice() : [],
+    subjectRoles: (s.subjectRoles && typeof s.subjectRoles === 'object') ? s.subjectRoles : {},
+    pinnedPid: String(s.pinnedPid || ''),
+    error: String(s.error || '')
+  };
+}
+
+function makeSearchTag(mode, text, pinnedPid, result) {
+  return {
+    id: 'st' + (++state.searchTagSeq),
+    mode,
+    text: String(text || '').trim(),
+    pinnedPid: String(pinnedPid || ''),
+    result: cloneStaffVaResult(result)
+  };
+}
+
+function staffResultFromResponse(res, raw, mode, pinPid) {
+  const safe = res || {};
+  return {
+    query: String(raw || '').trim(),
+    mode: mode || state.searchMode,
+    subjectIds: new Set((safe.subject_ids || []).map(String)),
+    persons: Array.isArray(safe.persons) ? safe.persons : [],
+    subjectRoles: (safe.subject_roles && typeof safe.subject_roles === 'object') ? safe.subject_roles : {},
+    pinnedPid: pinPid ? String(pinPid) : '',
+    error: ''
+  };
+}
+
 function resetStaffVaSearch() {
   clearTimeout(staffVaTimer);
   staffVaSeq++;
-  state.staffVa = { query: '', mode: '', subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: '', error: '' };
+  state.staffVa = blankStaffVa();
+}
+
+function syncEditingTagFromDraft() {
+  const tag = currentEditingSearchTag();
+  if (!tag) return;
+  tag.text = String(state.globalQuery || '').trim();
+  tag.mode = state.searchMode;
+  if (state.searchMode === 'title') {
+    tag.pinnedPid = '';
+    tag.result = blankStaffVa();
+  } else {
+    const ready = !!(state.staffVa && state.staffVa.query === tag.text && state.staffVa.mode === tag.mode);
+    tag.result = cloneStaffVaResult(state.staffVa);
+    tag.pinnedPid = ready ? String(state.staffVa.pinnedPid || '') : '';
+  }
 }
 
 function staffVaRoleLabel(p, mode) {
@@ -5692,33 +5871,26 @@ function staffVaRoleLabel(p, mode) {
 }
 
 function applyStaffVaResult(raw, res, mode, pinPid) {
-  const q = String(raw || '').trim();
-  const ids = new Set(((res && res.subject_ids) || []).map(String));
-  const persons = Array.isArray(res && res.persons) ? res.persons : [];
-  const roles = (res && res.subject_roles && typeof res.subject_roles === 'object') ? res.subject_roles : {};
-  state.staffVa = {
-    query: q,
-    mode: mode || state.searchMode,
-    subjectIds: ids,
-    persons,
-    subjectRoles: roles,
-    pinnedPid: pinPid ? String(pinPid) : '',
-    error: ''
-  };
+  state.staffVa = staffResultFromResponse(res, raw, mode, pinPid);
+  syncEditingTagFromDraft();
+}
+
+function currentDraftMatchesSearch(q, mode) {
+  return String(state.globalQuery || '').trim() === q && state.searchMode === mode;
 }
 
 function scheduleStaffVaSearch(raw, delay, opts) {
   const mode = state.searchMode;
-  if (mode === 'title') { resetStaffVaSearch(); return; }
+  if (mode === 'title') { resetStaffVaSearch(); syncEditingTagFromDraft(); return; }
   const q = String(raw || '').trim();
   const pinPid = opts && opts.pid ? String(opts.pid) : '';
   clearTimeout(staffVaTimer);
-  if (!q && !pinPid) { resetStaffVaSearch(); return; }
+  if (!q && !pinPid) { resetStaffVaSearch(); syncEditingTagFromDraft(); return; }
   if (!pinPid && state.staffVa.query === q && state.staffVa.mode === mode && !state.staffVa.pinnedPid && !state.staffVa.error) return;
   const cacheKey = `${mode}|${q.toLowerCase()}|${pinPid}`;
   if (staffVaCache.has(cacheKey)) {
     applyStaffVaResult(q, staffVaCache.get(cacheKey), mode, pinPid);
-    if (state.search.trim() === q && state.searchMode === mode) renderRanking();
+    if (state.module === 'rank' && currentDraftMatchesSearch(q, mode)) renderRanking();
     refreshSearchDropdownIfOpen();
     return;
   }
@@ -5737,14 +5909,197 @@ function scheduleStaffVaSearch(raw, delay, opts) {
       applyStaffVaResult(q, safe, mode, pinPid);
     } catch (e) {
       if (seq !== staffVaSeq) return;
-      state.staffVa = { query: q, mode, subjectIds: new Set(), persons: [], subjectRoles: {}, pinnedPid: pinPid, error: String(e && e.message || e) };
+      state.staffVa = { ...blankStaffVa(), query: q, mode, pinnedPid: pinPid, error: String(e && e.message || e) };
+      syncEditingTagFromDraft();
     }
-    if (state.search.trim() === q && state.searchMode === mode) renderRanking();
+    if (state.module === 'rank' && currentDraftMatchesSearch(q, mode)) renderRanking();
     // Async results must only refresh an already-open dropdown. If the user
     // clicked a match item / applied the filter / pressed Esc while the request
     // was in flight, the dropdown was dismissed and must not pop back open.
     refreshSearchDropdownIfOpen();
   }, wait);
+}
+
+function tagNeedsStaffResult(tag) {
+  if (!tag || tag.mode === 'title') return false;
+  const text = activeSearchTagText(tag);
+  if (!text) return false;
+  const sv = tag.result;
+  return !(sv && sv.query === text && sv.mode === tag.mode && String(sv.pinnedPid || '') === String(tag.pinnedPid || '') && !sv.error);
+}
+
+function ensureTagStaffResult(tag, force) {
+  if (!tag || tag.mode === 'title') return;
+  const text = activeSearchTagText(tag);
+  if (!text) return;
+  const mode = tag.mode;
+  const pid = String(tag.pinnedPid || '');
+  const ready = !tagNeedsStaffResult(tag);
+  if (ready && !force) return;
+  const cacheKey = `${mode}|${text.toLowerCase()}|${pid}`;
+  if (staffVaCache.has(cacheKey)) {
+    tag.result = staffResultFromResponse(staffVaCache.get(cacheKey), text, mode, pid);
+    if (currentEditingSearchTag() === tag) {
+      state.staffVa = cloneStaffVaResult(tag.result);
+      refreshSearchDropdownIfOpen();
+    }
+    if (state.module === 'rank') renderRanking();
+    return;
+  }
+  const token = (tag._fetchToken = (tag._fetchToken || 0) + 1);
+  if (!ready) tag.result = blankStaffVa();
+  if (typeof api.searchStaffVa !== 'function') return;
+  api.searchStaffVa(text, mode, 10, pid || undefined).then(res => {
+    if (tag._fetchToken !== token) return;
+    if (!state.searchTags.includes(tag)) return;
+    if (res && res.success === false) throw new Error(res.error || '搜索失败');
+    const safe = res || {};
+    staffVaCache.set(cacheKey, safe);
+    if (staffVaCache.size > 60) staffVaCache.delete(staffVaCache.keys().next().value);
+    if (tag.mode === mode && activeSearchTagText(tag) === text) {
+      tag.result = staffResultFromResponse(safe, text, mode, pid);
+      if (currentEditingSearchTag() === tag && String(state.globalQuery || '').trim() === text && state.searchMode === mode) {
+        state.staffVa = cloneStaffVaResult(tag.result);
+      }
+    }
+    if (state.module === 'rank') renderRanking();
+    refreshSearchDropdownIfOpen();
+  }).catch(e => {
+    if (tag._fetchToken !== token) return;
+    if (!state.searchTags.includes(tag)) return;
+    if (tag.mode === mode && activeSearchTagText(tag) === text) {
+      tag.result = { ...blankStaffVa(), query: text, mode, pinnedPid: pid, error: String(e && e.message || e) };
+    }
+    if (state.module === 'rank') renderRanking();
+    refreshSearchDropdownIfOpen();
+  });
+}
+
+function clearSearchDraftFields() {
+  clearTimeout(staffVaTimer);
+  staffVaSeq++;
+  state.globalQuery = '';
+  state.staffVa = blankStaffVa();
+  const gsi = $('#global-search-input');
+  if (gsi) gsi.value = '';
+  const dd = $('#search-dropdown');
+  if (dd) dd.classList.add('hidden');
+}
+
+function clearSearchDraft() {
+  if (state.searchEditingId != null) return;
+  clearSearchDraftFields();
+  if (state.module === 'rank') renderRanking();
+  else renderChips();
+}
+
+function commitSearchInput(opts) {
+  opts = opts || {};
+  const gsi = $('#global-search-input');
+  if (gsi) state.globalQuery = gsi.value;
+  const text = String(state.globalQuery || '').trim();
+  const mode = state.searchMode;
+  const editingTag = currentEditingSearchTag();
+  let resultTag = null;
+  if (editingTag) {
+    if (!text) {
+      const backup = state.searchEditBackup;
+      if (backup) {
+        editingTag.mode = getSearchModeMeta(backup.mode).id;
+        editingTag.text = String(backup.text || '').trim();
+        editingTag.pinnedPid = String(backup.pinnedPid || '');
+        editingTag.result = cloneStaffVaResult(backup.result);
+        state.searchMode = editingTag.mode;
+        try { localStorage.setItem('al47_search_mode', state.searchMode); } catch (e) {}
+        applySearchModeUI();
+      }
+      state.searchEditingId = null;
+      state.searchEditBackup = null;
+      clearSearchDraftFields();
+      resultTag = editingTag;
+    } else {
+      editingTag.mode = mode;
+      editingTag.text = text;
+      syncEditingTagFromDraft();
+      state.searchEditingId = null;
+      state.searchEditBackup = null;
+      clearSearchDraftFields();
+      resultTag = editingTag;
+      if (editingTag.mode !== 'title') ensureTagStaffResult(editingTag);
+    }
+  } else if (text) {
+    const low = text.toLowerCase();
+    const dup = state.searchTags.find(t => t.mode === mode && activeSearchTagText(t).toLowerCase() === low);
+    if (dup) {
+      clearSearchDraftFields();
+      toast('该搜索标签已存在', 'info');
+      if (opts.render !== false && state.module === 'rank') renderRanking();
+      else if (state.module !== 'rank') renderChips();
+      return null;
+    }
+    const svReady = !!(state.staffVa && state.staffVa.query === text && state.staffVa.mode === mode);
+    const pinPid = (mode !== 'title' && svReady) ? String(state.staffVa.pinnedPid || '') : '';
+    const resultSnap = (mode !== 'title' && svReady) ? state.staffVa : blankStaffVa();
+    const tag = makeSearchTag(mode, text, pinPid, resultSnap);
+    state.searchTags.push(tag);
+    clearSearchDraftFields();
+    state.groupExpandAll = true;
+    state.groupExpandHidden.clear();
+    resultTag = tag;
+    if (tag.mode !== 'title') ensureTagStaffResult(tag);
+  } else {
+    state.searchEditingId = null;
+    state.searchEditBackup = null;
+    clearSearchDraftFields();
+    if (opts.render !== false && state.module === 'rank') renderRanking();
+    else if (state.module !== 'rank') renderChips();
+    return null;
+  }
+  if (opts.render !== false && state.module === 'rank') renderRanking();
+  else if (state.module !== 'rank') renderChips();
+  return resultTag;
+}
+
+function removeSearchTag(id) {
+  const idx = state.searchTags.findIndex(t => t.id === id);
+  if (idx < 0) return;
+  const wasEditing = state.searchEditingId === id;
+  state.searchTags.splice(idx, 1);
+  if (wasEditing) {
+    state.searchEditingId = null;
+    state.searchEditBackup = null;
+    clearSearchDraftFields();
+  }
+  if (state.module === 'rank') renderRanking();
+  else renderChips();
+}
+
+function startEditingSearchTag(id) {
+  if (!state.searchTags.some(t => t.id === id)) return;
+  if (state.searchEditingId || String(state.globalQuery || '').trim()) {
+    commitSearchInput({ render: false });
+  }
+  const tag = state.searchTags.find(t => t.id === id);
+  if (!tag) return;
+  state.searchEditBackup = { mode: tag.mode, text: tag.text, pinnedPid: tag.pinnedPid, result: cloneStaffVaResult(tag.result) };
+  state.searchEditingId = tag.id;
+  state.searchMode = getSearchModeMeta(tag.mode).id;
+  try { localStorage.setItem('al47_search_mode', state.searchMode); } catch (e) {}
+  applySearchModeUI();
+  clearTimeout(staffVaTimer);
+  staffVaSeq++;
+  state.globalQuery = String(tag.text || '').trim();
+  const gsi = $('#global-search-input');
+  if (gsi) {
+    gsi.value = state.globalQuery;
+    try { gsi.focus(); gsi.select(); } catch (e) {}
+  }
+  state.staffVa = tag.mode === 'title' ? blankStaffVa() : cloneStaffVaResult(tag.result);
+  const dd = $('#search-dropdown');
+  if (dd) dd.classList.add('hidden');
+  if (tag.mode !== 'title' && tagNeedsStaffResult(tag)) scheduleStaffVaSearch(state.globalQuery, 0, tag.pinnedPid ? { pid: tag.pinnedPid } : undefined);
+  if (state.module === 'rank') renderRanking();
+  else renderChips();
 }
 
 function refreshSearchDropdownIfOpen() {
@@ -5897,21 +6252,16 @@ async function addLocalBroadcastAnime(sid) {
 }
 
 function applyGlobalSearchFilter() {
-  const q = state.globalQuery.trim();
-  if (!q) return;
-  const mode = state.searchMode;
-  state.search = q;
-  state.globalQuery = q;
-  state.groupExpandAll = true;
-  state.groupExpandHidden.clear();
-  if (mode === 'title') resetStaffVaSearch();
-  switchModule('rank');
+  const q = String(state.globalQuery || '').trim();
+  const editingTag = currentEditingSearchTag();
+  if (!q && !editingTag) return;
+  commitSearchInput({ render: false });
+  if (state.module !== 'rank') switchModule('rank', { instant: true });
   renderRanking();
-  if (mode !== 'title' && !(state.staffVa && state.staffVa.query === q && state.staffVa.mode === mode && !state.staffVa.pinnedPid)) {
-    scheduleStaffVaSearch(q, 0);
-  }
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
+  const gsi = $('#global-search-input');
+  if (gsi) { try { gsi.focus(); } catch (e) {} }
 }
 
 function applyPersonSearch(person) {
@@ -5922,20 +6272,20 @@ function applyPersonSearch(person) {
   if (!name) return;
   const pid = String(person.pid || '');
   const sids = new Set((person.sids || []).map(String));
-  const gsi = $('#global-search-input');
   state.globalQuery = name;
-  state.search = name;
-  state.groupExpandAll = true;
-  state.groupExpandHidden.clear();
+  const gsi = $('#global-search-input');
   if (gsi) gsi.value = name;
   clearTimeout(staffVaTimer);
   staffVaSeq++;
   state.staffVa = { query: name, mode, subjectIds: sids, persons: state.staffVa.persons || [], subjectRoles: {}, pinnedPid: pid, error: '' };
-  switchModule('rank');
+  syncEditingTagFromDraft();
+  const tag = commitSearchInput({ render: false });
+  if (tag && tag.mode !== 'title') ensureTagStaffResult(tag, true);
+  if (state.module !== 'rank') switchModule('rank', { instant: true });
   renderRanking();
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
-  scheduleStaffVaSearch(name, 0, { pid });
+  if (gsi) { try { gsi.focus(); } catch (e) {} }
 }
 
 function persistUsername() {
@@ -6764,7 +7114,30 @@ function bindEvents() {
     if (id === 'filter-min-cnt' || filterRangeIds.includes(id)) return;
     applyFilterPanelInputs();
   });
-  $('#filter-chips').addEventListener('click', (e) => {
+  const filterChipsEl = $('#filter-chips');
+  let filterChipsPointerTs = 0;
+  filterChipsEl.addEventListener('pointerdown', (e) => {
+    const edit = e.target.closest('[data-edit-search]');
+    const remove = e.target.closest('[data-remove-search]');
+    const draftClear = e.target.closest('[data-clear-search-draft]');
+    if (!edit && !remove && !draftClear) return;
+    e.preventDefault();
+    filterChipsPointerTs = Date.now();
+    if (edit) startEditingSearchTag(edit.dataset.editSearch);
+    else if (remove) removeSearchTag(remove.dataset.removeSearch);
+    else clearSearchDraft();
+  });
+  filterChipsEl.addEventListener('click', (e) => {
+    const searchAction = e.target.closest('[data-edit-search],[data-remove-search],[data-clear-search-draft]');
+    if (searchAction) {
+      if (Date.now() - filterChipsPointerTs < 600) return;
+      const edit = e.target.closest('[data-edit-search]');
+      const remove = e.target.closest('[data-remove-search]');
+      const draftClear = e.target.closest('[data-clear-search-draft]');
+      if (edit) { startEditingSearchTag(edit.dataset.editSearch); return; }
+      if (remove) { removeSearchTag(remove.dataset.removeSearch); return; }
+      if (draftClear) { clearSearchDraft(); return; }
+    }
     const clear = e.target.closest('[data-clear]');
     if (clear) { clearFilter(clear.dataset.clear, clear.dataset.tag); return; }
     const open = e.target.closest('[data-open-filter]');
@@ -6862,7 +7235,7 @@ function bindEvents() {
           state.expandedInit.quarter = true;
         }
         renderRanking('group');
-        if (willExpand && state.rankingMode === 'list' && !state.search.trim()) {
+        if (willExpand && state.rankingMode === 'list' && !hasActiveSearch()) {
           let targetCard = null;
           for (const card of rankContent.querySelectorAll('.group-card')) {
             if (card.dataset.gkey === targetKey) { targetCard = card; break; }
@@ -6878,7 +7251,7 @@ function bindEvents() {
           rankContent.scrollTop = top;
         }
       };
-      if (!willExpand && card && rowsEl && motionOK && !state.search.trim()) {
+      if (!willExpand && card && rowsEl && motionOK && !hasActiveSearch()) {
         toggle.dataset.busy = '1';
         card.style.setProperty('--collapse-h', Math.max(40, rowsEl.scrollHeight) + 'px');
         card.classList.add('is-collapsing');
@@ -6903,35 +7276,59 @@ function bindEvents() {
       const idx = SEARCH_MODES.findIndex(m => m.id === state.searchMode);
       const next = SEARCH_MODES[(idx + 1) % SEARCH_MODES.length] || SEARCH_MODES[0];
       setSearchMode(next.id);
+      try { gsi.focus(); } catch (e) {}
     });
   }
+  const searchCombo = document.querySelector('.global-search.search-combo');
   gsi.addEventListener('input', () => {
     const val = gsi.value;
-    const hadSearch = !!state.search.trim();
+    const prevQuery = String(state.globalQuery || '').trim();
     state.globalQuery = val;
-    if (state.module === 'rank') {
-      state.search = val;
+    const editingTag = currentEditingSearchTag();
+    if (editingTag) {
+      syncEditingTagFromDraft();
       if (val.trim()) { state.groupExpandAll = true; state.groupExpandHidden.clear(); }
-      else if (hadSearch) { state.groupExpandAll = null; state.groupExpandHidden.clear(); }
-      renderRanking();
-    }
-    scheduleStaffVaSearch(val);
-    updateSearchDropdown();
-  });
-  gsi.addEventListener('focus', () => {
-    if (state.globalQuery.trim()) {
-      scheduleStaffVaSearch(state.globalQuery);
+      if (state.module === 'rank') renderRanking();
+      scheduleStaffVaSearch(val);
+      updateSearchDropdown();
+    } else {
+      if (state.module === 'rank') {
+        if (val.trim()) { state.groupExpandAll = true; state.groupExpandHidden.clear(); }
+        else if (prevQuery) { state.groupExpandAll = null; state.groupExpandHidden.clear(); }
+        renderRanking();
+      }
+      scheduleStaffVaSearch(val);
       updateSearchDropdown();
     }
+  });
+  gsi.addEventListener('focus', () => {
+    const q = String(state.globalQuery || '').trim();
+    if (!q) return;
+    const cur = state.staffVa;
+    const ready = state.searchMode === 'title' || !!(cur && cur.query === q && cur.mode === state.searchMode && !cur.error);
+    if (!ready) {
+      const editingTag = currentEditingSearchTag();
+      const pin = (cur && cur.query === q && cur.mode === state.searchMode) ? String(cur.pinnedPid || '') : (editingTag ? String(editingTag.pinnedPid || '') : '');
+      scheduleStaffVaSearch(q, undefined, pin ? { pid: pin } : undefined);
+    }
+    updateSearchDropdown();
   });
   gsi.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (state.globalQuery.trim()) applyGlobalSearchFilter();
+      if (state.globalQuery.trim() || state.searchEditingId) applyGlobalSearchFilter();
     } else if (e.key === 'Escape') {
       dropdown.classList.add('hidden');
     }
   });
+  if (searchCombo) {
+    searchCombo.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (searchCombo.contains(document.activeElement)) return;
+        if (state.searchEditingId || String(state.globalQuery || '').trim()) commitSearchInput();
+      }, 0);
+    });
+  }
   dropdown.addEventListener('click', (e) => {
     const apply = e.target.closest('[data-search-apply]');
     if (apply) { applyGlobalSearchFilter(); return; }
@@ -6943,6 +7340,7 @@ function bindEvents() {
     }
     const hit = e.target.closest('[data-search-sid]');
     if (hit) {
+      if (state.searchEditingId || String(state.globalQuery || '').trim()) commitSearchInput();
       selectSubject(hit.dataset.searchSid);
       dropdown.classList.add('hidden');
     }
