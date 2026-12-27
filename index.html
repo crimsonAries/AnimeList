@@ -5609,18 +5609,11 @@ async function resumeRunningTasks() {
   }
 }
 
-const THEME_SWITCH_MS = 160;      // recommended default: quick but still reads as a soft fade
-const THEME_SWITCH_MIN_MS = 100;  // hard lower bound for the full veil sequence
-const THEME_SWITCH_MAX_MS = 400;
-function themeSwitchPlan(duration) {
-  const total = clamp(Math.round(Number(duration) || THEME_SWITCH_MS), THEME_SWITCH_MIN_MS, THEME_SWITCH_MAX_MS);
-  const fadeIn = clamp(Math.round(total * 0.3125), 35, 95);
-  const hold = clamp(Math.round(total * 0.1875), 20, 65);
-  const fadeOut = Math.max(35, total - fadeIn - hold);
-  return { total, fadeIn, hold, fadeOut };
-}
+const THEME_FADE_IN_MS = 60;
+const THEME_HOLD_MS = 40;
+const THEME_FADE_OUT_MS = 60;
 
-function applyTheme(theme, persist, duration) {
+function applyTheme(theme, persist) {
   const next = theme === 'light' ? 'light' : 'dark';
   const current = document.body.dataset.theme || state.theme;
   const changed = next !== current;
@@ -5651,32 +5644,31 @@ function applyTheme(theme, persist, duration) {
   }
   const veil = $('#theme-veil');
   if (!veil) { finish(); return; }
-  const plan = themeSwitchPlan(duration);
   veil.style.background = next === 'light'
     ? 'radial-gradient(900px 600px at 20% 10%, rgba(0,190,240,.36), transparent 62%), radial-gradient(900px 600px at 90% 90%, rgba(255,90,170,.28), transparent 62%), #eef4ff'
     : 'radial-gradient(900px 600px at 20% 10%, rgba(34,120,255,.36), transparent 62%), radial-gradient(900px 600px at 90% 90%, rgba(255,61,154,.24), transparent 62%), #070a15';
-  // Phase 1: fade the veil in to fully opaque.
-  veil.style.transitionDuration = plan.fadeIn + 'ms';
+  // Fixed 160ms total: 60ms fade in / 40ms hold / 60ms fade out.
+  veil.style.transitionDuration = THEME_FADE_IN_MS + 'ms';
   veil.classList.add('show');
   applyTheme._t1 = setTimeout(() => {
     if (seq !== applyTheme._seq) return;
-    // Phase 2: freeze every component/pseudo-element transition, flip theme variables,
+    // Freeze every component/pseudo-element transition, flip theme variables,
     // and commit the new-theme styles while the opaque veil hides everything.
     document.body.classList.add('theme-switching');
     finish();
     void document.body.offsetWidth;
     applyTheme._t2 = setTimeout(() => {
       if (seq !== applyTheme._seq) return;
-      // Phase 3: restore transitions and fade the veil out in one style recalculation.
+      // Restore transitions and fade the veil out in one style recalculation.
       document.body.classList.remove('theme-switching');
-      veil.style.transitionDuration = plan.fadeOut + 'ms';
+      veil.style.transitionDuration = THEME_FADE_OUT_MS + 'ms';
       veil.classList.remove('show');
       applyTheme._t3 = setTimeout(() => {
         if (seq !== applyTheme._seq) return;
         veil.style.transitionDuration = '';
-      }, plan.fadeOut + 40);
-    }, plan.hold);
-  }, plan.fadeIn + 8); // small buffer so the veil is fully opaque before variables flip
+      }, THEME_FADE_OUT_MS + 40);
+    }, THEME_HOLD_MS);
+  }, THEME_FADE_IN_MS);
 }
 
 function applyDensity() {
