@@ -2383,7 +2383,7 @@ class Api:
         except Exception:
             return False
 
-    def _window_animate_rect(self, hwnd, target, duration_ms=200):
+    def _window_animate_rect(self, hwnd, target, duration_ms=140):
         """Smoothly interpolate the window rect with ease-out cubic (~60fps)."""
         if not hwnd or not target:
             return False
@@ -2430,7 +2430,7 @@ class Api:
                     last = rect
                 if t >= 1.0:
                     break
-                time.sleep(0.008)
+                time.sleep(0.006)
             return True
         finally:
             if winmm is not None:
@@ -2477,7 +2477,7 @@ class Api:
                     self._win_maximized = False
                     if target:
                         if do_anim:
-                            self._window_animate_rect(hwnd, target, 200)
+                            self._window_animate_rect(hwnd, target, 140)
                         else:
                             self._window_set_rect(hwnd, target)
                 else:
@@ -2488,7 +2488,7 @@ class Api:
                     if work_area:
                         self._win_maximized = True
                         if do_anim:
-                            self._window_animate_rect(hwnd, work_area, 200)
+                            self._window_animate_rect(hwnd, work_area, 140)
                         else:
                             self._window_set_rect(hwnd, work_area)
                 maximized = bool(self._win_maximized)
@@ -2529,12 +2529,29 @@ class Api:
                 start_x, start_y = pt.x, pt.y
             else:
                 start_x, start_y = int(screen_x), int(screen_y)
-            while user32.GetAsyncKeyState(0x01) & 0x8000:
-                user32.GetCursorPos(ctypes.byref(pt))
-                dx = pt.x - start_x
-                dy = pt.y - start_y
-                self._window_set_rect(hwnd, (x0 + dx, y0 + dy, w0, h0))
-                time.sleep(0.008)
+            winmm = None
+            try:
+                winmm = ctypes.windll.winmm
+                winmm.timeBeginPeriod(1)
+            except Exception:
+                winmm = None
+            try:
+                last = None
+                while user32.GetAsyncKeyState(0x01) & 0x8000:
+                    user32.GetCursorPos(ctypes.byref(pt))
+                    dx = pt.x - start_x
+                    dy = pt.y - start_y
+                    new_rect = (x0 + dx, y0 + dy, w0, h0)
+                    if new_rect != last:
+                        self._window_set_rect(hwnd, new_rect)
+                        last = new_rect
+                    time.sleep(0.004)
+            finally:
+                if winmm is not None:
+                    try:
+                        winmm.timeEndPeriod(1)
+                    except Exception:
+                        pass
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -2567,23 +2584,40 @@ class Api:
                 scale = 1.0
             min_w = max(200, int(1280 * scale))
             min_h = max(100, int(720 * scale))
-            while user32.GetAsyncKeyState(0x01) & 0x8000:
-                user32.GetCursorPos(ctypes.byref(pt))
-                dx = pt.x - start_x
-                dy = pt.y - start_y
-                x, y, w, h = x0, y0, w0, h0
-                if "e" in directions:
-                    w = max(min_w, w0 + dx)
-                if "w" in directions:
-                    w = max(min_w, w0 - dx)
-                    x = x0 + (w0 - w)
-                if "s" in directions:
-                    h = max(min_h, h0 + dy)
-                if "n" in directions:
-                    h = max(min_h, h0 - dy)
-                    y = y0 + (h0 - h)
-                self._window_set_rect(hwnd, (int(x), int(y), int(w), int(h)))
-                time.sleep(0.008)
+            winmm = None
+            try:
+                winmm = ctypes.windll.winmm
+                winmm.timeBeginPeriod(1)
+            except Exception:
+                winmm = None
+            try:
+                last = None
+                while user32.GetAsyncKeyState(0x01) & 0x8000:
+                    user32.GetCursorPos(ctypes.byref(pt))
+                    dx = pt.x - start_x
+                    dy = pt.y - start_y
+                    x, y, w, h = x0, y0, w0, h0
+                    if "e" in directions:
+                        w = max(min_w, w0 + dx)
+                    if "w" in directions:
+                        w = max(min_w, w0 - dx)
+                        x = x0 + (w0 - w)
+                    if "s" in directions:
+                        h = max(min_h, h0 + dy)
+                    if "n" in directions:
+                        h = max(min_h, h0 - dy)
+                        y = y0 + (h0 - h)
+                    new_rect = (int(x), int(y), int(w), int(h))
+                    if new_rect != last:
+                        self._window_set_rect(hwnd, new_rect)
+                        last = new_rect
+                    time.sleep(0.004)
+            finally:
+                if winmm is not None:
+                    try:
+                        winmm.timeEndPeriod(1)
+                    except Exception:
+                        pass
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}

@@ -2613,12 +2613,12 @@ body[data-theme="light"] .toast.error {
 body.boot-done .app { animation: none; }
 .app {
   transform-origin: 50% 50%;
-  transition: transform .24s cubic-bezier(.22, .68, .28, 1), opacity .22s ease;
+  transition: transform .18s cubic-bezier(.2, .75, .25, 1), opacity .16s ease;
 }
 body.window-morphing .app {
-  transform: scale(.985);
-  opacity: .86;
-  transition-duration: .18s, .16s;
+  transform: scale(.992);
+  opacity: .92;
+  transition-duration: .11s, .1s;
   will-change: transform, opacity;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -6489,6 +6489,9 @@ function bindWindowControls() {
     if (maxBusy) return;
     maxBusy = true;
     const morph = !!motionOK;
+    const optimistic = !document.body.classList.contains('window-maximized');
+    // Update the icon/title immediately; the backend animation finishes shortly after.
+    updateMaxUi(optimistic);
     if (morph) {
       document.body.classList.remove('window-morphing');
       void document.body.offsetWidth;
@@ -6496,13 +6499,10 @@ function bindWindowControls() {
     }
     try {
       const r = await api.windowToggleMaximize(morph);
-      updateMaxUi(!!(r && r.maximized));
-    } catch (e) {}
-    if (morph) {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => document.body.classList.remove('window-morphing'));
-      });
-    }
+      if (r && r.success !== false && typeof r.maximized === 'boolean') updateMaxUi(r.maximized);
+      else updateMaxUi(!optimistic);
+    } catch (e) { updateMaxUi(!optimistic); }
+    if (morph) requestAnimationFrame(() => document.body.classList.remove('window-morphing'));
     maxBusy = false;
   };
   if (minBtn) minBtn.addEventListener('click', () => { try { Promise.resolve(api.windowMinimize()).catch(() => {}); } catch (e) {} });
