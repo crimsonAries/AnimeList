@@ -2546,11 +2546,14 @@ body[data-theme="light"] {
   0% { background-position: 0% 50%; }
   100% { background-position: 150% 50%; }
 }
-/* Ring is a pseudo-element layered above every child (including the hovered mode
-   button) so the edge can never be covered by a child background. It sits inside
-   the control bounds: 1px animated gradient ring on hover, 2px ring on focus.
-   Whole-pixel padding keeps every edge / corner exactly the same thickness. */
+/* Ring is drawn by two stacked pseudo-elements layered above every child (including
+   the hovered mode button) so the edge can never be covered by a child background.
+   Both hover and focus use the same crisp 1px ring inside the control bounds.
+   Stacking two identical 1px rings doubles the anti-aliased corner coverage, which
+   makes rounded corners continuous instead of looking dotted/faded. */
+.global-search.search-combo::before,
 .global-search.search-combo::after,
+.global-search.local-search::before,
 .global-search.local-search::after {
   content: '';
   position: absolute;
@@ -2570,10 +2573,12 @@ body[data-theme="light"] {
   pointer-events: none;
   z-index: 8;
 }
+.global-search.search-combo::before,
 .global-search.search-combo::after {
   inset: 0;
   border-radius: 0 11px 0 11px;
 }
+.global-search.local-search::before,
 .global-search.local-search::after {
   left: 1px;
   right: 1px;
@@ -2581,15 +2586,15 @@ body[data-theme="light"] {
   height: 32px;
   border-radius: 0 11px 0 11px;
 }
+.global-search.search-combo:hover::before,
 .global-search.search-combo:hover::after,
-.global-search.local-search:hover::after {
-  opacity: 1;
-  animation-play-state: running;
-}
+.global-search.search-combo:focus-within::before,
 .global-search.search-combo:focus-within::after,
+.global-search.local-search:hover::before,
+.global-search.local-search:hover::after,
+.global-search.local-search:focus-within::before,
 .global-search.local-search:focus-within::after {
   opacity: 1;
-  padding: 2px;
   animation-play-state: running;
 }
 .global-search.local-search .search-input:hover,
