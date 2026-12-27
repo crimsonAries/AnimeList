@@ -2405,46 +2405,116 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
 }
 
 /* ============================================================
-   v4.7.1 — search mode switch / role tags / schedule & plan polish
+   v4.7.1 — search combo / role tags / schedule & plan polish
    ============================================================ */
-.search-mode-btn {
+.global-search.search-combo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  max-width: 460px;
+  min-width: 250px;
+  padding: 0;
+  border: 1px solid var(--glass-edge, var(--border));
+  border-radius: 0 12px 0 12px !important;
+  background: var(--v-input-bg, var(--bg-soft));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+  transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
+}
+.global-search.search-combo:focus-within {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--cyan), inset 0 0 22px rgba(75, 155, 255, .13), inset -40px 0 30px -30px rgba(255, 61, 154, .16);
+}
+body[data-theme="light"] .global-search.search-combo { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8); }
+body[data-theme="light"] .global-search.search-combo:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--cyan), inset 0 0 20px rgba(37, 111, 232, .12), inset -40px 0 30px -30px rgba(227, 27, 120, .12);
+}
+.search-combo .search-mode-btn {
   flex: 0 0 auto;
-  min-width: 86px;
-  padding: 0 10px;
+  height: 100%;
+  min-width: 84px;
+  padding: 0 12px;
+  border: none !important;
+  border-radius: 0 0 0 11px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--cyan);
   font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .16s ease, color .16s ease;
+}
+.search-combo .search-mode-btn:hover {
+  background: rgba(75, 155, 255, .12) !important;
+  color: var(--text);
+}
+.search-mode-sep {
+  flex: 0 0 1px;
+  align-self: center;
+  height: 16px;
+  background: var(--v-soft-line, var(--border));
+  opacity: .9;
+}
+.search-combo .search-icon {
+  position: static;
+  transform: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 10px;
+  margin-right: 0;
+  color: var(--muted);
+  pointer-events: none;
+}
+.search-combo .search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px 0 8px !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  clip-path: none !important;
+}
+.search-combo .search-input:hover,
+.search-combo .search-input:focus {
+  border: none !important;
+  box-shadow: none !important;
+}
+.search-combo .search-dropdown {
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  width: 100%;
 }
 .rank-role-tag {
   flex: 0 0 auto;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 18px;
   max-width: 140px;
-  padding: 0 6px;
+  padding: 0 5px;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  border: 1px solid color-mix(in srgb, var(--cyan) 46%, transparent);
+  border: 1px solid currentColor;
   border-radius: 0 5px 0 5px !important;
-  background: linear-gradient(135deg, rgba(75, 155, 255, .16), rgba(255, 61, 154, .10));
-  color: var(--text-dim);
+  background: transparent;
+  color: var(--muted);
   font-size: 10px;
   font-weight: 400;
-  line-height: 16px;
-  vertical-align: middle;
-  transition: border-color .16s ease, color .16s ease, background .16s ease;
+  line-height: 1;
+  opacity: .82;
+  transition: color .18s ease, opacity .18s ease;
 }
 button.rank-role-tag { cursor: pointer; }
-.rank-role-tag:hover {
-  border-color: color-mix(in srgb, var(--cyan) 72%, transparent);
-  color: var(--cyan);
-  background: linear-gradient(135deg, rgba(75, 155, 255, .24), rgba(255, 61, 154, .16));
-}
-body[data-theme="light"] .rank-role-tag {
-  color: #31456f;
-  background: linear-gradient(135deg, rgba(37, 111, 232, .12), rgba(224, 36, 127, .08));
-}
-body[data-theme="light"] .rank-role-tag:hover { color: #256fe8; }
-.rank-row.watched .rank-role-tag { opacity: .78; }
-.rank-row:hover .rank-role-tag { opacity: 1; }
+.rank-row:hover .rank-role-tag { color: var(--v-hover-text); opacity: .95; }
+body[data-theme="light"] .rank-role-tag { color: var(--muted); }
+body[data-theme="light"] .rank-row:hover .rank-role-tag { color: var(--v-hover-text); }
 
 .sc-remove { cursor: pointer; }
 .sc-remove:hover {
@@ -2500,8 +2570,9 @@ body[data-theme="light"] .rank-role-tag:hover { color: #256fe8; }
         <span class="brand-name">ANIMELIST</span>
       </span>
     </div>
-    <button id="search-mode-btn" class="btn search-mode-btn" type="button" title="点击切换搜索范围：作品名称 / 制作人员 / 角色声优">作品名称</button>
-    <div class="global-search">
+    <div class="global-search search-combo">
+      <button id="search-mode-btn" class="search-mode-btn" type="button" title="点击切换搜索范围：作品名称 / 制作人员 / 角色声优">作品名称</button>
+      <span class="search-mode-sep" aria-hidden="true"></span>
       <span class="search-icon">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
       </span>
@@ -3523,7 +3594,7 @@ function renderChips() {
   if (f.rankMin !== 1 || Number(f.rankMax) !== RANK_SLIDER_MAX) chips.push(`<button class="chip" data-clear="rank">名次 <b>${rankRangeText(f)}</b> ×</button>`);
   if (!isFullYearRange(f)) chips.push(`<button class="chip" data-clear="year">年份 <b>${esc(yearRangeLabel(f))}</b> ×</button>`);
   if (f.minCntPct > 0) chips.push(`<button class="chip" data-clear="score">评分人数 <b>前 ${100 - f.minCntPct}%</b> ×</button>`);
-  if (state.search.trim()) chips.push(`<button class="chip" data-clear="search">搜索 <b>${esc(state.search.trim())}</b> ×</button>`);
+  if (state.search.trim()) chips.push(`<button class="chip" data-clear="search">${esc(getSearchModeMeta(state.searchMode).label)} <b>${esc(state.search.trim())}</b> ×</button>`);
   for (const tag of activeFilterTags()) chips.push(`<button class="chip" data-clear="tag" data-tag="${esc(tag)}">标签 <b>${esc(tag)}</b> ×</button>`);
   $('#filter-chips').innerHTML = chips.join('');
   const cnt = activeFilterCount();
@@ -3594,7 +3665,7 @@ function renderFilterSummary() {
     `评分人数 ${f.minCntPct > 0 ? '前 ' + (100 - f.minCntPct) + '%' : '不限'}`,
     `隐藏：${hidden.length ? hidden.join('、') : '无'}`,
     f.watchedFilter !== 'all' ? `观看：${f.watchedFilter === 'watched' ? '已看' : '未看'}` : '',
-    state.search.trim() ? `搜索：${state.search.trim()}` : '',
+    state.search.trim() ? `${getSearchModeMeta(state.searchMode).label}：${state.search.trim()}` : '',
     activeFilterTags().length ? `标签：${activeFilterTags().join('、')}` : ''
   ].filter(Boolean);
   const sum = $('#filter-summary');
@@ -5564,8 +5635,6 @@ function applyGlobalSearchFilter() {
   const mode = state.searchMode;
   state.search = q;
   state.globalQuery = q;
-  state.rankingMode = 'list';
-  localStorage.setItem('al45_rank_mode', 'list');
   if (mode === 'title') resetStaffVaSearch();
   switchModule('rank');
   renderRanking();
@@ -5591,8 +5660,6 @@ function applyPersonSearch(person) {
   clearTimeout(staffVaTimer);
   staffVaSeq++;
   state.staffVa = { query: name, mode, subjectIds: sids, persons: state.staffVa.persons || [], subjectRoles: {}, pinnedPid: pid, error: '' };
-  state.rankingMode = 'list';
-  localStorage.setItem('al45_rank_mode', 'list');
   switchModule('rank');
   renderRanking();
   const dd = $('#search-dropdown');
