@@ -2421,17 +2421,11 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
   transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
 }
-.global-search.search-combo:hover:not(:focus-within) {
-  border-color: color-mix(in srgb, var(--cyan) 45%, transparent);
-}
+.global-search.search-combo:hover,
 .global-search.search-combo:focus-within {
   border-color: transparent;
-  box-shadow: 0 0 16px rgba(75, 155, 255, .16);
 }
 body[data-theme="light"] .global-search.search-combo { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8); }
-body[data-theme="light"] .global-search.search-combo:focus-within {
-  box-shadow: 0 0 16px rgba(37, 111, 232, .13);
-}
 .search-combo .search-mode-btn {
   flex: 0 0 auto;
   height: 100%;
@@ -2546,19 +2540,23 @@ body {
 body[data-theme="light"] {
   --search-ring-gradient: linear-gradient(100deg, #1f6fe0 0%, #6a4be8 25%, #e0247f 50%, #6a4be8 75%, #1f6fe0 100%);
 }
+/* One full 3W tile is shifted by the end of the loop (offset = (W - 3W) * 150% = -3W),
+   so the last frame is pixel-identical to the first frame: no jump, no skipped frame. */
 @keyframes searchNeonShift {
   0% { background-position: 0% 50%; }
-  100% { background-position: 100% 50%; }
+  100% { background-position: 150% 50%; }
 }
 /* Ring is a pseudo-element layered above every child (including the hovered mode
-   button) so the focus edge can never be covered by a child background. */
+   button) so the edge can never be covered by a child background. It sits inside
+   the control bounds: thin animated gradient ring on hover, thick ring on focus. */
 .global-search.search-combo::after,
 .global-search.local-search::after {
   content: '';
   position: absolute;
-  padding: 1.5px;
+  padding: 1.25px;
   background-image: var(--search-ring-gradient);
   background-size: 300% 100%;
+  background-repeat: repeat;
   background-position: 0% 50%;
   animation: searchNeonShift 3.4s linear infinite;
   animation-play-state: paused;
@@ -2567,32 +2565,37 @@ body[data-theme="light"] {
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
   opacity: 0;
-  transition: opacity .18s ease;
+  transition: opacity .16s ease, padding .16s ease;
   pointer-events: none;
   z-index: 8;
 }
 .global-search.search-combo::after {
-  inset: -1px;
-  border-radius: inherit;
+  inset: 0;
+  border-radius: 0 11px 0 11px;
 }
 .global-search.local-search::after {
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 34px;
-  border-radius: 0 12px 0 12px;
+  left: 1px;
+  right: 1px;
+  top: 1px;
+  height: 32px;
+  border-radius: 0 11px 0 11px;
+}
+.global-search.search-combo:hover::after,
+.global-search.local-search:hover::after {
+  opacity: 1;
+  animation-play-state: running;
 }
 .global-search.search-combo:focus-within::after,
 .global-search.local-search:focus-within::after {
   opacity: 1;
+  padding: 2.25px;
   animation-play-state: running;
 }
+.global-search.local-search .search-input:hover,
+.global-search.local-search .search-input:focus,
 .global-search.local-search:focus-within .search-input {
   border-color: transparent !important;
   box-shadow: none !important;
-}
-.global-search.local-search .search-input:hover {
-  border-color: color-mix(in srgb, var(--cyan) 45%, transparent);
 }
 
 /* light theme toast: light glass surface, dark readable text */
@@ -5470,8 +5473,8 @@ function switchModule(mod, opts = {}) {
 
 const SEARCH_MODES = [
   { id: 'title', label: '作品名称', placeholder: '搜索作品名称（Ctrl+K）' },
-  { id: 'staff', label: '制作人员', placeholder: '搜索制作人员姓名（Ctrl+K）' },
-  { id: 'cast', label: '角色声优', placeholder: '搜索角色声优姓名（Ctrl+K）' }
+  { id: 'staff', label: '制作人员', placeholder: '搜索制作人员（Ctrl+K）' },
+  { id: 'cast', label: '角色声优', placeholder: '搜索角色声优（Ctrl+K）' }
 ];
 
 function getSearchModeMeta(id) {
