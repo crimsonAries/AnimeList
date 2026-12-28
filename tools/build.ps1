@@ -18,6 +18,9 @@ if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
     --name AnimeList_v4 `
     --icon bgm.ico `
     --add-data "index.html;." `
+    --exclude-module PyQt6 --exclude-module PyQt5 --exclude-module PySide2 --exclude-module PySide6 `
+    --exclude-module setuptools --exclude-module pkg_resources --exclude-module distutils `
+    --exclude-module pythonwin --exclude-module win32ui --exclude-module win32com --exclude-module win32 `
     main.py
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 
