@@ -822,12 +822,25 @@ def active_proxies():
 
 # ==================== 存储 ====================
 
+_ATOMIC_SAVE_LOCK = threading.Lock()
+
+
 def atomic_save(file_path, data):
-    tmp_file = file_path + ".tmp"
-    with open(tmp_file, "w", encoding="utf-8") as f:
-        # 紧凑序列化：主文件可由 14MB 级缩至 4MB 级，读写解析均受益
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp_file, file_path)
+    tmp_file = f"{file_path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with _ATOMIC_SAVE_LOCK:
+        try:
+            with open(tmp_file, "w", encoding="utf-8") as f:
+                # 将整个序列化结果写入临时文件（约 14MB），避免后台线程写盘时读取到半截数据
+                json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_file, file_path)
+        finally:
+            try:
+                if os.path.exists(tmp_file):
+                    os.remove(tmp_file)
+            except OSError:
+                pass
 
 def read_state():
     try:
@@ -842,8 +855,27 @@ def write_state(state):
 def load_local_data():
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
+            text = f.read()
     except FileNotFoundError:
+        return {"rank": [], "rating": [], "collect": [], "broadcast": []}
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        try:
+            obj, _ = json.JSONDecoder().raw_decode(text.lstrip())
+            if isinstance(obj, dict):
+                try:
+                    with open(DATA_FILE + ".corrupt", "w", encoding="utf-8") as bf:
+                        bf.write(text)
+                except OSError:
+                    pass
+                try:
+                    atomic_save(DATA_FILE, obj)
+                except Exception:
+                    pass
+                return obj
+        except Exception:
+            pass
         return {"rank": [], "rating": [], "collect": [], "broadcast": []}
 
 def save_local_data(data):
