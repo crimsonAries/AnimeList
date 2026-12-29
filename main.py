@@ -54,6 +54,9 @@ USER_FILE = os.path.join(DATA_ROOT, "user_data.json")
 STATE_FILE = os.path.join(DATA_ROOT, "app_state.json")
 HISTORY_FILE = os.path.join(DATA_ROOT, "history_date.json")
 HISTORY_KEEP = 13
+BGM_AUTH_FILE = os.path.join(DATA_ROOT, "bgm_auth.json")
+BGM_API_BASE = "https://api.bgm.tv"
+BGM_USER_AGENT = "crimsonAries/AnimeList/4.7 (https://github.com/crimsonAries/AnimeList)"
 
 
 class _MONITORINFO(ctypes.Structure):
@@ -2518,80 +2521,291 @@ def search_anime_and_build(keyword):
         'is_manual': True
     }
 
-# ==================== 用户同步 ====================
+# ==================== Bangumi 账号登录与同步 ====================
 
-def sync_user_collections(username, task_name=None):
-    if not username or not username.strip():
-        save_user_watched([])
-        try:
-            st = read_state()
-            st.pop('sync_progress', None)
-            write_state(st)
-        except Exception:
-            pass
-        return []
+_BGM_COLLECTION_LOCK = threading.Lock()
 
-    encoded_name = urllib.parse.quote(username.strip())
+
+def load_bgm_auth():
+    try:
+        with open(BGM_AUTH_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def save_bgm_auth(auth):
+    atomic_save(BGM_AUTH_FILE, auth)
+
+
+def clear_bgm_auth():
+    try:
+        if os.path.exists(BGM_AUTH_FILE):
+            os.remove(BGM_AUTH_FILE)
+    except OSError:
+        pass
+
+
+def public_bgm_auth(auth=None):
+    auth = auth if auth is not None else load_bgm_auth()
+    token = str(auth.get("token") or "").strip()
+    if not token:
+        return {"logged_in": False}
+    username = str(auth.get("username") or "").strip()
+    return {
+        "logged_in": True,
+        "user": {
+            "id": auth.get("user_id") or "",
+            "username": username,
+            "nickname": str(auth.get("nickname") or username),
+            "avatar": str(auth.get("avatar") or ""),
+        },
+    }
+
+
+def _bgm_headers(token=None):
+    headers = {
+        "User-Agent": BGM_USER_AGENT,
+        "Accept": "application/json",
+    }
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    return headers
+
+
+def _bgm_error_message(resp):
+    try:
+        data = resp.json()
+        if isinstance(data, dict):
+            for key in ("message", "description", "title", "error"):
+                value = data.get(key)
+                if value:
+                    return str(value)
+            return json.dumps(data, ensure_ascii=False)[:300]
+    except Exception:
+        pass
+    return (resp.text or "").strip()[:300] or f"HTTP {resp.status_code}"
+
+
+def _extract_bgm_avatar(me):
+    if not isinstance(me, dict):
+        return ""
+    avatar = me.get("avatar")
+    urls = []
+    if isinstance(avatar, str):
+        urls.append(avatar)
+    elif isinstance(avatar, dict):
+        for key in ("large", "medium", "small"):
+            value = avatar.get(key)
+            if isinstance(value, str):
+                urls.append(value)
+            elif isinstance(value, dict):
+                urls.append(value.get("url") or "")
+    for key in ("avatar_large", "avatar_medium", "avatar_small", "avatar"):
+        value = me.get(key)
+        if isinstance(value, str):
+            urls.append(value)
+    for url in urls:
+        url = str(url or "").strip()
+        if not url:
+            continue
+        if url.startswith("//"):
+            return "https:" + url
+        return url
+    return ""
+
+
+def _save_bangumi_plan(plan_list):
+    try:
+        data = load_local_data()
+        data["plan"] = plan_list
+        save_local_data(data)
+    except Exception:
+        pass
+
+
+def sync_bangumi_account(token, username, task_name=None):
+    token = str(token or "").strip()
+    username = str(username or "").strip()
+    if not token:
+        raise Exception("请先登录 Bangumi 账号")
+    if not username:
+        raise Exception("Bangumi 账号信息不完整，请重新登录")
+    encoded_name = urllib.parse.quote(username, safe="")
     watched_set = set()
+    plan_map = {}
     offset = 0
     limit = 50
     session = get_session()
-
+    headers = _bgm_headers(token)
+    proxies = active_proxies()
     while True:
         if task_name:
             task_pause_gate(task_name)
-        url = f"https://api.bgm.tv/v0/users/{encoded_name}/collections?subject_type=2&limit={limit}&offset={offset}"
+        url = (
+            f"{BGM_API_BASE}/v0/users/{encoded_name}/collections"
+            f"?subject_type=2&limit={limit}&offset={offset}"
+        )
         try:
-            resp = session.get(url, timeout=(5, 10), proxies=active_proxies())
+            resp = session.get(url, headers=headers, timeout=(8, 20), proxies=proxies)
         except requests.RequestException as e:
-            raise Exception(f"网络请求失败: {str(e)}")
-
+            raise Exception(f"连接 Bangumi 失败：{str(e)}")
+        if resp.status_code == 401:
+            raise Exception("Bangumi 登录已失效，请重新登录")
+        if resp.status_code == 404:
+            raise Exception("Bangumi 用户不存在或无法访问该用户的收藏")
         if resp.status_code != 200:
-            try:
-                err_data = resp.json()
-                err_msg = err_data.get('message', resp.text)
-            except Exception:
-                err_msg = resp.text or f"HTTP {resp.status_code}"
+            err_msg = _bgm_error_message(resp)
             if "offset should be less than or equal to" in err_msg:
                 break
-            else:
-                raise Exception(f"API 返回错误 (HTTP {resp.status_code}): {err_msg}")
-
+            raise Exception(f"Bangumi API 返回错误 (HTTP {resp.status_code})：{err_msg}")
         data = resp.json()
-        items = data.get('data', [])
+        items = data.get("data") or []
         if not items:
             break
-
         for item in items:
-            subject_id = item.get('subject_id')
-            if not subject_id and 'subject' in item:
-                subject_id = item['subject'].get('id')
-            if subject_id:
-                watched_set.add(str(subject_id))
-
-        total = data.get('total', 0)
+            try:
+                collection_type = int(item.get("type") or 0)
+            except (TypeError, ValueError):
+                collection_type = 0
+            subject_id = item.get("subject_id")
+            if not subject_id and isinstance(item.get("subject"), dict):
+                subject_id = item["subject"].get("id")
+            if not subject_id:
+                continue
+            sid = str(subject_id)
+            if collection_type == 2:
+                watched_set.add(sid)
+            elif collection_type == 3:
+                plan_map[sid] = 0
+            elif collection_type == 1:
+                plan_map[sid] = 1
+            elif collection_type == 4:
+                plan_map[sid] = 2
+        total = int(data.get("total") or 0)
         if total:
             pct = int(min(offset + limit, total) / total * 100)
-            st = read_state()
-            st['sync_progress'] = f"正在同步 {pct}%"
-            write_state(st)
-        if offset + limit >= total:
+            try:
+                st = read_state()
+                st["sync_progress"] = f"正在同步 {pct}%"
+                write_state(st)
+            except Exception:
+                pass
+        if len(items) < limit or (total and offset + limit >= total):
             break
         offset += limit
-        time.sleep(0.5)
-
-    watched_list = list(watched_set)
+        time.sleep(0.2)
+    watched_list = sorted(watched_set)
+    plan_list = [
+        {"sid": sid, "section": section}
+        for sid, section in sorted(
+            plan_map.items(),
+            key=lambda kv: (kv[1], int(kv[0]) if kv[0].isdigit() else 999999999, kv[0]),
+        )
+    ]
     save_user_watched(watched_list)
+    _save_bangumi_plan(plan_list)
     try:
         st = read_state()
-        st.pop('sync_progress', None)
+        st.pop("sync_progress", None)
         write_state(st)
     except Exception:
         pass
-    return watched_list
+    return {"watched": watched_list, "plan": plan_list}
 
-def sync_task(username):
-    return sync_user_collections(username, "sync")
+
+def bangumi_login_token(token):
+    token = str(token or "").strip()
+    if not token:
+        raise Exception("请输入 Bangumi Access Token")
+    session = get_session()
+    try:
+        resp = session.get(
+            BGM_API_BASE + "/v0/me",
+            headers=_bgm_headers(token),
+            timeout=(8, 20),
+            proxies=active_proxies(),
+        )
+    except requests.RequestException as e:
+        raise Exception(f"连接 Bangumi 失败：{str(e)}")
+    if resp.status_code == 401:
+        raise Exception("Access Token 无效或已过期")
+    if resp.status_code != 200:
+        raise Exception(f"Bangumi 登录失败 (HTTP {resp.status_code})：{_bgm_error_message(resp)}")
+    try:
+        me = resp.json()
+    except Exception:
+        raise Exception("Bangumi 返回的账号信息格式异常")
+    username = str(me.get("username") or "").strip()
+    if not username:
+        raise Exception("未能从 Bangumi 获取账号用户名，请确认令牌权限")
+    auth = {
+        "token": token,
+        "username": username,
+        "nickname": str(me.get("nickname") or username),
+        "user_id": me.get("id") or me.get("user_id") or "",
+        "avatar": _extract_bgm_avatar(me),
+        "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    account_data = sync_bangumi_account(token, username)
+    save_bgm_auth(auth)
+    return auth, account_data
+
+
+def sync_bangumi_collection_status(subject_id, collection_type):
+    auth = load_bgm_auth()
+    token = str(auth.get("token") or "").strip()
+    if not token:
+        return {"success": True, "skipped": True, "reason": "not_logged_in"}
+    sid = str(subject_id or "").replace("manual_", "").strip()
+    if not sid.isdigit():
+        return {"success": True, "skipped": True, "reason": "invalid_subject"}
+    try:
+        ctype = int(collection_type)
+    except (TypeError, ValueError):
+        return {"error": "无效的 Bangumi 收藏状态"}
+    if ctype not in (1, 2, 3, 4, 5):
+        return {"error": "无效的 Bangumi 收藏状态"}
+    payload = {"type": ctype}
+    session = get_session()
+    with _BGM_COLLECTION_LOCK:
+        try:
+            resp = session.post(
+                f"{BGM_API_BASE}/v0/users/-/collections/{sid}",
+                json=payload,
+                headers=_bgm_headers(token),
+                timeout=(10, 40),
+                proxies=active_proxies(),
+            )
+        except requests.RequestException as e:
+            return {"error": f"连接 Bangumi 失败：{str(e)}"}
+    if resp.status_code in (200, 202, 204):
+        result = {"success": True, "type": ctype}
+        try:
+            st = read_state()
+            st.pop("bgm_auth_error", None)
+            write_state(st)
+        except Exception:
+            pass
+        return result
+    if resp.status_code == 401:
+        return {"error": "Bangumi 登录已失效，请重新登录", "auth_expired": True}
+    if resp.status_code == 404:
+        return {"error": "Bangumi 中不存在该条目，或该条目不可收藏"}
+    return {"error": f"Bangumi 同步失败 (HTTP {resp.status_code})：{_bgm_error_message(resp)}"}
+
+
+def sync_bangumi_watched_status(subject_id, watched):
+    return sync_bangumi_collection_status(subject_id, 2 if bool(watched) else 5)
+
+
+def sync_task(username=None):
+    auth = load_bgm_auth()
+    token = str(auth.get("token") or "").strip()
+    if not token:
+        raise Exception("请先登录 Bangumi 账号")
+    return sync_bangumi_account(token, auth.get("username") or username or "", "sync")
 
 # ==================== 后端接口 ====================
 
@@ -3027,8 +3241,8 @@ class Api:
             return {"success": True, "status": "running"}
         return {"success": False, "status": task_state("history").get("status", "running")}
 
-    def start_sync_task(self, username):
-        if start_task("sync", sync_task, username):
+    def start_sync_task(self, username=None):
+        if start_task("sync", sync_task):
             return {"success": True, "status": "running"}
         return {"success": False, "status": task_state("sync").get("status", "running")}
 
@@ -3079,9 +3293,30 @@ class Api:
             dates = sorted(load_history_data().get("snapshots", {}))
             if dates:
                 archive_date = dates[-1].replace("-", "")
+        archive_age_days = None
+        archive_fresh = False
+        try:
+            if len(str(archive_date)) == 8 and str(archive_date).isdigit():
+                archive_dt = datetime.strptime(str(archive_date), "%Y%m%d").date()
+                archive_age_days = max(0, (datetime.now().date() - archive_dt).days)
+                archive_fresh = archive_age_days <= 7
+        except Exception:
+            pass
+        history = load_history_data()
+        dates = history.get("archive_dates")
+        if not isinstance(dates, list) or not dates:
+            dates = list((history.get("snapshots") or {}).keys())
+        history_count = len({str(d) for d in dates})
+        history_total = HISTORY_KEEP
+        history_complete = history_count >= HISTORY_KEEP
         return {
             "archive_date": archive_date,
-            "history_progress": state.get("history_progress", history_progress())
+            "archive_age_days": archive_age_days,
+            "archive_fresh": archive_fresh,
+            "history_count": history_count,
+            "history_total": history_total,
+            "history_complete": history_complete,
+            "history_progress": history_progress_from_count(history_count),
         }
 
     def get_sync_progress(self):
@@ -3114,15 +3349,61 @@ class Api:
             error_detail = state.get('error', str(e))
             return {"error": error_detail}
 
-    def sync_user_data(self, username):
+    def bangumi_get_auth(self):
         try:
-            watched_list = sync_user_collections(username)
-            return {"success": True, "watched": watched_list}
+            return public_bgm_auth()
         except Exception as e:
-            error_msg = str(e)
-            if "400" in error_msg:
-                error_msg += "。请确认用户名输入正确（仅支持英文或数字，不支持特殊符号）"
-            return {"error": error_msg}
+            return {"logged_in": False, "error": str(e)}
+
+    def bangumi_login(self, token):
+        try:
+            auth, account_data = bangumi_login_token(token)
+            result = public_bgm_auth(auth)
+            result.update({
+                "success": True,
+                "watched": account_data.get("watched", []),
+                "plan": account_data.get("plan", []),
+            })
+            return result
+        except Exception as e:
+            return {"error": str(e)}
+
+    def bangumi_logout(self):
+        try:
+            clear_bgm_auth()
+            return {"success": True}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def bangumi_sync_watched(self):
+        try:
+            account_data = sync_task()
+            return {
+                "success": True,
+                "watched": account_data.get("watched", []),
+                "plan": account_data.get("plan", []),
+            }
+        except Exception as e:
+            return {"error": str(e)}
+
+    def bangumi_set_watched(self, subject_id, watched):
+        try:
+            return sync_bangumi_watched_status(subject_id, watched)
+        except Exception as e:
+            return {"error": str(e)}
+
+    def bangumi_set_status(self, subject_id, collection_type):
+        try:
+            return sync_bangumi_collection_status(subject_id, collection_type)
+        except Exception as e:
+            return {"error": str(e)}
+
+    def sync_user_data(self, username=None):
+        try:
+            account_data = sync_task(username)
+            return {"success": True, "watched": account_data.get("watched", []), "plan": account_data.get("plan", [])}
+        except Exception as e:
+            return {"error": str(e)}
 
     def save_watched(self, watched_list):
         try:
@@ -3364,7 +3645,7 @@ if __name__ == '__main__':
     # 窗口底色、页面底色与启动遮罩三者使用同一个纯色，窗口出现后只发生一次揭幕淡入
     _bg_color = '#070a15' if _theme == 'dark' else '#e9eefb'
     window = webview.create_window(
-        title='AnimeList_v4.6',
+        title='AnimeList_v4.7',
         url=page_url,
         js_api=api,
         width=1920,

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>AnimeList v4.6</title>
+<title>AnimeList v4.7</title>
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="data:,">
 <style>
@@ -297,6 +297,18 @@ body.density-compact .schedule-card { padding: 7px; gap: 5px; }
 .matrix-table td.mx-cell.watched { box-shadow: none; }
 .inline-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sync-user-bar { margin-top: auto; justify-content: space-between; }
+.bgm-login-box { margin-top: auto; }
+.bgm-auth-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bgm-login-box .bgm-auth-row { width: 100%; }
+.bgm-login-box .field { flex: 1 1 160px; min-width: 0; max-width: none; }
+.bgm-avatar { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-soft); background-size: cover; background-position: center; display: grid; place-items: center; color: var(--accent); font-weight: 700; font-size: 14px; }
+.bgm-avatar.has-img { color: transparent; }
+.bgm-user-meta { flex: 1; display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.bgm-user-meta .bgm-user-name { font-size: 13px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.bgm-user-meta .small-note { line-height: 1.2; }
+.bgm-user-meta .bgm-user-id { color: var(--muted); line-height: 1.2; }
+.bgm-user-meta .bgm-user-link { text-decoration: none; cursor: pointer; }
+.bgm-user-meta .bgm-user-link:hover { color: var(--accent); }
 .inline-bar .global-search { flex: 0 0 416px; max-width: 416px; }
 .field { height: 32px; min-width: 208px; flex: 0 0 208px; max-width: 208px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); padding: 0 10px; outline: none; color: var(--text); }
 .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -332,12 +344,11 @@ body.density-compact .schedule-card { padding: 7px; gap: 5px; }
 .plan-col-wide { padding: 10px 15px; }
 .plan-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
 .plan-col-wide .plan-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 8px; }
-.plan-col.drag-over { border-color: var(--accent); background: var(--accent-soft); }
+
 .plan-col-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 8px; border-bottom: 1px solid var(--border); }
 .plan-col-title { font-weight: 700; font-size: 13px; }
 .plan-col-count { color: var(--muted); font-size: 11px; }
-.plan-card { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px; padding: 9px; display: flex; flex-direction: column; gap: 6px; cursor: grab; }
-.plan-card:active { cursor: grabbing; }
+.plan-card { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px; padding: 9px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
 .plan-card:hover { border-color: var(--border-strong); }
 .plan-card.section-2 { border-style: dashed; }
 .plan-card.selected { border-color: var(--accent); }
@@ -347,7 +358,7 @@ body.density-compact .schedule-card { padding: 7px; gap: 5px; }
 .plan-card-meta { color: var(--muted); font-size: 11px; line-height: 1.5; display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .plan-card-meta b { color: var(--text-dim); font-weight: 600; }
 .plan-card-actions { display: flex; gap: 5px; justify-content: flex-end; }
-.icon-x { width: 22px; height: 22px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--muted); line-height: 1; }
+.icon-x { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--muted); line-height: 1; font-size: 17px; font-weight: 600; }
 .icon-x:hover { color: var(--danger); border-color: rgba(240,106,106,.3); }
 .data-grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(2, minmax(280px, 1fr)); gap: 14px; align-content: start; align-items: stretch; padding-bottom: 8px; }
 .panel-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; height: 100%; }
@@ -442,6 +453,9 @@ body.density-compact .schedule-card { padding: 7px; gap: 5px; }
 .cast-va { flex: 1; color: var(--muted); font-size: 11px; }
 .career-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .career-head h3 { font-size: 14px; color: var(--text); }
+.career-name-link { font-size: 14px; font-weight: 700; color: var(--text); text-decoration: none; }
+.career-name-link:hover { text-decoration: none; }
+.career-search-btn { height: 24px; padding: 0 9px; font-size: 11px; margin-left: auto; }
 .career-sub { color: var(--muted); font-size: 11px; }
 .career-list { display: flex; flex-direction: column; gap: 4px; }
 .career-item { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
@@ -564,6 +578,10 @@ body.density-compact .schedule-card { padding: 7px; gap: 5px; }
 .plan-card:hover .icon-x { opacity: 1; }
 .plan-card-actions .mini-btn { min-width: 22px; padding: 0 5px; }
 .schedule-card { cursor: pointer; }
+.schedule-card .sc-state-btn { flex: 0 0 22px; color: var(--muted); font-size: 17px; font-weight: 600; }
+.sc-head > .icon-x, .plan-card-head > .icon-x { position: relative; top: -2.5px; }
+.schedule-card .sc-state-btn:hover { color: rgb(64, 191, 85); border-color: rgba(64, 191, 85, .42); background: rgba(64, 191, 85, .12); }
+.schedule-card .sc-state-btn.is-watched:hover { color: rgb(240, 106, 106); border-color: rgba(240, 106, 106, .42); background: rgba(240, 106, 106, .12); }
 .mx-meta { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
 .mx-meta .mx-score { margin-top: 0; }
 .mx-meta .grade-icon { width: 12px; height: 12px; flex-basis: 12px; }
@@ -1205,7 +1223,7 @@ body[data-theme="light"] .matrix-table thead th.mx-yearhead, body[data-theme="li
 .plan-col[data-plan-section="0"]::before { background: linear-gradient(90deg, var(--cyan), #3c8cff); }
 .plan-col[data-plan-section="1"]::before { background: linear-gradient(90deg, var(--violet), var(--pink)); }
 .plan-col[data-plan-section="2"]::before { background: linear-gradient(90deg, var(--pink), #ff8fc4); }
-.plan-col.drag-over { border-color: var(--cyan); background: linear-gradient(160deg, rgba(75, 155, 255, .17), rgba(141, 107, 255, .13)); box-shadow: 0 0 0 1px rgba(75, 155, 255, .32) inset, 0 0 30px rgba(75, 155, 255, .16); }
+
 .plan-col-head { border-bottom-color: var(--v-soft-line); }
 .plan-col-title { font-family: var(--font-display); font-style: italic; font-weight: 800; font-size: 14px; letter-spacing: .4px; transform: skewX(-4deg); transform-origin: left center; }
 .plan-card {
@@ -1215,7 +1233,7 @@ body[data-theme="light"] .matrix-table thead th.mx-yearhead, body[data-theme="li
 }
 .plan-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--cyan) 46%, transparent); background: var(--v-grad-card-hover); box-shadow: 0 10px 22px rgba(0, 0, 0, .24); }
 .plan-card.selected { border-color: color-mix(in srgb, var(--cyan) 78%, transparent); box-shadow: 0 0 0 1px rgba(75, 155, 255, .26) inset, 0 0 22px rgba(75, 155, 255, .14); }
-.plan-card.dragging { opacity: .45; transform: rotate(-1.5deg) scale(.98); }
+
 .plan-card.removing { animation: cardRemove .16s var(--ease-in) both; pointer-events: none; }
 .plan-card-title:hover { color: var(--cyan); }
 .icon-x { border-radius: 2px 6px 2px 6px; }
@@ -1355,7 +1373,7 @@ body[data-theme="light"] .insp-close:hover { color: #fff; }
 body[data-theme="light"] .radar-grid { stroke: rgba(50, 85, 160, .28); }
 body[data-theme="light"] .radar-axis { stroke: rgba(50, 85, 160, .26); }
 body[data-theme="light"] .matrix-table td.mx-cell:hover { box-shadow: inset 0 0 20px rgba(37, 111, 232, .15); }
-body[data-theme="light"] .plan-card.dragging { opacity: .5; }
+
 
 /* ---------- Keyframes ---------- */
 @keyframes appBoot { from { opacity: 0; } to { opacity: 1; } }
@@ -1729,7 +1747,7 @@ body[data-theme="light"] .matrix-table td.score-green { background: rgba(37, 111
 .rank-row:hover { background: linear-gradient(90deg, rgba(47, 125, 255, .12) 0%, rgba(138, 92, 255, .07) 52%, rgba(255, 61, 154, .07) 100%); }
 .rank-row.selected { background: linear-gradient(90deg, rgba(47, 125, 255, .2) 0%, rgba(138, 92, 255, .11) 52%, rgba(255, 61, 154, .12) 100%); }
 .group-head:hover { background: linear-gradient(90deg, rgba(47, 125, 255, .1) 0%, rgba(138, 92, 255, .06) 52%, rgba(255, 61, 154, .06) 100%); }
-.plan-col.drag-over { background: linear-gradient(160deg, rgba(47, 125, 255, .18) 0%, rgba(255, 61, 154, .12) 100%); }
+
 .plan-col[data-plan-section="0"]::before { background: linear-gradient(90deg, #2f7dff, #5a8cff); }
 .plan-col[data-plan-section="1"]::before { background: linear-gradient(90deg, #7a6cff, #b05cff); }
 .plan-col[data-plan-section="2"]::before { background: linear-gradient(90deg, #ff3d9a, #ff7ab8); }
@@ -1744,7 +1762,7 @@ body[data-theme="light"] .day-col.today { border-color: rgba(37, 111, 232, .55);
 .toast.success { border-left-color: #4b9bff; }
 
 /* remove decorative radius on overlays / scrollbars / matrix thumbs */
-.plan-card.dragging, .page-wipe { border-radius: 0; }
+.page-wipe { border-radius: 0; }
 ::-webkit-scrollbar-thumb { border-radius: 0 !important; border-width: 2px; }
 .matrix-vthumb, .matrix-hthumb { border-radius: 0 !important; }
 .nav-glider { background: linear-gradient(100deg, #0a6fe0 0%, #5a48ee 52%, #d61c7c 100%); }
@@ -1852,7 +1870,7 @@ body[data-theme="light"] .panel-card::after, body[data-theme="light"] .group-car
 .insp-title, .day-today-tag { transform: none !important; }
 .wipe-label { transform: translateY(-50%); }
 .insp-close:hover { transform: translateY(-2px); }
-.plan-card.dragging { transform: scale(.985); }
+
 .inspector.is-closing .inspector-inner { transform: translateX(34px); opacity: 0; transition-duration: .22s; }
 .toast { transform: translate(-50%, 18px); }
 .toast.show { transform: translate(-50%, 0); }
@@ -2652,12 +2670,6 @@ body[data-theme="light"] .rank-role-tag:hover { color: #256fe8; }
 .rank-row.watched .rank-role-tag { opacity: .78; }
 .rank-row:hover .rank-role-tag { opacity: 1; }
 
-.sc-remove { cursor: pointer; }
-.sc-remove:hover {
-  border-color: color-mix(in srgb, var(--pink) 68%, transparent);
-  color: var(--pink);
-  background: rgba(255, 61, 154, .16);
-}
 .plan-card-actions { justify-content: space-between; }
 .plan-card-actions .plan-move-right { margin-left: auto; }
 
@@ -2885,7 +2897,7 @@ body.window-morphing .app {
         <span class="nav-icon"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5"></path><path d="M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"></path></svg></span>
         <span class="nav-label">数据与设置</span>
       </button>
-      <div class="sidebar-foot"><span class="foot-dot"></span><span>ANIMELIST</span><b>v4.6</b></div>
+      <div class="sidebar-foot"><span class="foot-dot"></span><span>ANIMELIST</span><b>v4.7</b></div>
     </nav>
     <main class="workspace">
       <div id="page-wipe" class="page-wipe" aria-hidden="true">
@@ -3035,7 +3047,7 @@ body.window-morphing .app {
         <div class="module-head">
           <div>
             <h1>补番计划表</h1>
-            <p class="sub">拖拽卡片调整分组，双击移除。</p>
+            <p class="sub">使用左右按钮调整分组，点击 × 移除。</p>
           </div>
         </div>
         <div class="inline-bar">
@@ -3084,13 +3096,27 @@ body.window-morphing .app {
             </div>
           </div>
           <div class="panel-card">
-            <div class="card-head"><h2>同步用户数据</h2><span id="task-sync-status" class="pill">空闲</span></div>
-            <p class="card-desc">从 Bangumi 拉取已看收藏列表。</p>
+            <div class="card-head"><h2>Bangumi 账号</h2><span id="bgm-auth-status" class="pill">检查中</span></div>
+            <p class="card-desc">登录后同步 Bangumi 收藏与追番状态。</p>
             <div class="progress"><div id="task-sync-bar" class="progress-fill"></div></div>
             <div id="task-sync-text" class="task-text"></div>
-            <div class="inline-bar sync-user-bar">
-              <input id="data-username-input" class="field" type="text" placeholder="Bangumi 用户名/ID" autocomplete="off">
-              <button id="data-sync-btn" class="btn primary">开始同步</button>
+            <div id="bgm-logged-out" class="bgm-login-box">
+              <div class="bgm-auth-row">
+                <input id="bgm-token-input" class="field" type="password" placeholder="Bangumi Access Token" autocomplete="off">
+                <button id="bgm-token-help-btn" class="btn subtle">获取令牌</button>
+                <button id="bgm-login-btn" class="btn primary">登录</button>
+              </div>
+            </div>
+            <div id="bgm-logged-in" class="bgm-login-box hidden">
+              <div class="bgm-auth-row">
+                <div id="bgm-avatar" class="bgm-avatar">B</div>
+                <div class="bgm-user-meta">
+                  <a id="bgm-username" class="bgm-user-name bgm-user-link" href="https://bgm.tv/" target="_blank" rel="noopener">Bangumi 用户</a>
+                  <a id="bgm-user-id" class="small-note bgm-user-id bgm-user-link" href="https://bgm.tv/" target="_blank" rel="noopener"></a>
+                </div>
+                <button id="bgm-sync-btn" class="btn">同步已看</button>
+                <button id="bgm-logout-btn" class="btn subtle">退出登录</button>
+              </div>
             </div>
           </div>
           <div class="panel-card">
@@ -3121,7 +3147,12 @@ const api = {
   preloadStaffVaIndex() { return window.pywebview.api.preload_staff_va_index(); },
   openUrl(url) { return window.pywebview.api.open_url(url); },
   updateLocalData() { return window.pywebview.api.update_local_data(); },
-  syncUserData(username) { return window.pywebview.api.sync_user_data(username); },
+  bangumiGetAuth() { return window.pywebview.api.bangumi_get_auth(); },
+  bangumiLogin(token) { return window.pywebview.api.bangumi_login(token); },
+  bangumiLogout() { return window.pywebview.api.bangumi_logout(); },
+  bangumiSyncWatched() { return window.pywebview.api.bangumi_sync_watched(); },
+  setBangumiWatched(subjectId, watched) { return window.pywebview.api.bangumi_set_watched(subjectId, watched); },
+  setBangumiStatus(subjectId, collectionType) { return window.pywebview.api.bangumi_set_status(subjectId, collectionType); },
   saveWatched(watched) { return window.pywebview.api.save_watched(watched); },
   updateBroadcastData() { return window.pywebview.api.update_broadcast_data(); },
   autoUpdateBroadcast() { return window.pywebview.api.auto_update_broadcast_if_needed(); },
@@ -3132,7 +3163,7 @@ const api = {
   getTaskStatus(name) { return window.pywebview.api.get_task_status(name); },
   startUpdateTask() { return window.pywebview.api.start_update_task(); },
   startHistoryTask() { return window.pywebview.api.start_history_task(); },
-  startSyncTask(username) { return window.pywebview.api.start_sync_task(username); },
+  startSyncTask() { return window.pywebview.api.start_sync_task(); },
   toggleTask(name) { return window.pywebview.api.toggle_task(name); },
   getHistoryData() { return window.pywebview.api.get_history_data(); },
   getHistoryDates() { return window.pywebview.api.get_history_dates(); },
@@ -3150,8 +3181,6 @@ const api = {
   windowGetState() { return window.pywebview.api.window_get_state(); },
   getUiSettings() { return window.pywebview.api.get_ui_settings(); },
   saveUiSettings(settings) { return window.pywebview.api.save_ui_settings(settings); },
-  getSavedUsername() { return window.pywebview.api.get_saved_username(); },
-  saveUsername(username) { return window.pywebview.api.save_username(username); },
   preloadDetailData() { return window.pywebview.api.preload_detail_data(); },
   preloadDetailCareers() { return window.pywebview.api.preload_detail_extra(); }
 };
@@ -3209,7 +3238,7 @@ const motionOK = !(window.matchMedia && window.matchMedia('(prefers-reduced-moti
 const MODULE_META = {
   rank: { order: 0, kicker: 'SECTION 01 // RANKING', title: 'RANKING', cn: '排行榜', sub: '按季度或年份浏览，支持列表与矩阵视图。' },
   schedule: { order: 1, kicker: 'SECTION 02 // SCHEDULE', title: 'SCHEDULE', cn: '新番时间表', sub: '当前季度放送排期，点击卡片查看详情。' },
-  plan: { order: 2, kicker: 'SECTION 03 // PLAYLIST', title: 'PLAYLIST', cn: '补番计划表', sub: '拖拽卡片调整分组，双击移除。' },
+  plan: { order: 2, kicker: 'SECTION 03 // PLAYLIST', title: 'PLAYLIST', cn: '补番计划表', sub: '使用左右按钮调整分组，点击 × 移除。' },
   data: { order: 3, kicker: 'SECTION 04 // SYSTEM', title: 'SYSTEM', cn: '数据与设置', sub: '数据更新、用户同步与界面偏好。' }
 };
 /* Modules stay mounted and pre-painted; only dirty modules are re-rendered on switch. */
@@ -3260,8 +3289,9 @@ const state = {
   historySubjectPending: new Map(),
   scheduleHideUnwatched: readStoredFlag('al45_schedule_hide_unwatched'),
   plan: [],
-  appStatus: { archive_date: '', history_progress: 0 },
-  username: '',
+  appStatus: { archive_date: '', archive_age_days: null, archive_fresh: false, history_progress: 0, history_count: 0, history_total: 13, history_complete: false },
+  bgmAuth: { loggedIn: false, loading: true, user: null },
+  _bgmSyncQueue: Promise.resolve(),
   tasks: {
     update: { running: false, text: '', pct: 0, error: '' },
     history: { running: false, text: '', pct: 0, error: '' },
@@ -3424,8 +3454,20 @@ function groupTitle(group) {
   return `${year} ${label}`;
 }
 
-function groupProgressText(total, watched) {
-  const pct = total ? Math.round(watched / total * 100) : 0;
+function groupProgressText(total, watched, items) {
+  let pct = total ? Math.round(watched / total * 100) : 0;
+  if (Array.isArray(items)) {
+    let totalW = 0;
+    let watchedW = 0;
+    for (const entry of items) {
+      const item = entry && entry.item ? entry.item : entry;
+      const sid = String(item && item.subject_id != null ? item.subject_id : '');
+      const w = GRADE_WEIGHTS[animeGradeKey(item)] || 0;
+      totalW += w;
+      if (sid && state.watched.has(sid)) watchedW += w;
+    }
+    pct = totalW ? Math.round(watchedW / totalW * 100) : 0;
+  }
   return `${total} 部　已看 ${watched} 部　完成率 ${pct}%`;
 }
 
@@ -4527,7 +4569,7 @@ function renderRankList(box, view, groups) {
       <div class="group-head" data-toggle-group="${esc(g.key)}" data-group-year="${g.year}" data-group-label="${esc(g.label)}">
         <span class="group-chevron">${chevronSvg(expanded ? 'down' : 'right')}</span>
         <span class="group-title">${esc(groupTitle({ 0: [g.year, g.label] }))}</span>
-        <span class="group-progress">${esc(groupProgressText(g.items.length, watchedCount))}</span>
+        <span class="group-progress">${esc(groupProgressText(g.items.length, watchedCount, g.items))}</span>
       </div>
       ${expanded ? `<div class="rank-rows">${rows}</div>` : ''}
     </div>`;
@@ -5260,7 +5302,7 @@ function renderInspector() {
         const posList = posHtml ? `<div class="career-pos-list">${posHtml}</div>` : '';
         return `<div class="career-item"><span class="career-date">${esc((work.date || '').slice(0, 7))}</span><div class="career-main"><div class="career-title-wrap"><button class="link-btn career-title" data-bgm-sid="${esc(work.sid)}">${esc(work.title || '—')}</button></div>${posList}</div></div>`;
       }).join('');
-      body = `<div class="career-head"><h3>${esc(c.name || '人物履历')}</h3><span class="career-sub">作品 ${works.length} 项</span></div>
+      body = `<div class="career-head"><h3><button type="button" class="link-btn career-name-link" data-open-bgm-person="${esc(c.pid || '')}" title="在 Bangumi 打开人物页面">${esc(c.name || '人物履历')}</button></h3><span class="career-sub">作品 ${works.length} 项</span><button type="button" class="btn small career-search-btn" data-search-career="1" title="在顶栏中搜索这个名字">搜索</button></div>
         ${rows ? `<div class="career-list">${rows}</div>` : '<div class="insp-empty">暂无履历数据</div>'}`;
     } else {
       body = '<div class="insp-empty">在“制作”或“角色”页点击人员姓名可查看其履历。</div>';
@@ -5333,7 +5375,8 @@ function renderInspector() {
   }
 }
 
-async function openCareer(pid, name) {
+async function openCareer(pid, name, sourceMode) {
+  const originMode = (sourceMode === 'staff' || sourceMode === 'cast') ? sourceMode : '';
   state.detailTab = 'career';
   state.careerLoading = true;
   state.currentCareer = null;
@@ -5347,14 +5390,65 @@ async function openCareer(pid, name) {
       state.careerCache.set(key, resp);
     }
     const data = state.careerCache.get(key) || {};
-    state.currentCareer = { name: name || '人物履历', staff: Array.isArray(data.staff) ? data.staff : [], va: Array.isArray(data.va) ? data.va : [], characters: data.characters || {} };
+    const careerStaff = Array.isArray(data.staff) ? data.staff : [];
+    const careerVa = Array.isArray(data.va) ? data.va : [];
+    const fallbackMode = careerStaff.length ? 'staff' : (careerVa.length ? 'cast' : 'staff');
+    state.currentCareer = {
+      pid: String(pid),
+      name: name || '人物履历',
+      staff: careerStaff,
+      va: careerVa,
+      characters: data.characters || {},
+      searchMode: originMode || fallbackMode,
+    };
   } catch (e) {
-    state.currentCareer = { name: name || '人物履历', staff: [], va: [], characters: {}, error: String(e && e.message ? e.message : e) };
+    state.currentCareer = {
+      pid: String(pid || ''),
+      name: name || '人物履历',
+      staff: [],
+      va: [],
+      characters: {},
+      searchMode: originMode || 'staff',
+      error: String(e && e.message ? e.message : e),
+    };
     toast('读取履历失败：' + (e && e.message ? e.message : e), 'error');
   } finally {
     state.careerLoading = false;
     renderInspector();
   }
+}
+
+function searchCareerPersonName() {
+  const c = state.currentCareer;
+  const name = String(c && c.name || '').trim();
+  if (!name) return;
+  const mode = c.searchMode === 'cast' ? 'cast' : 'staff';
+  const pid = String(c.pid || '');
+  if (state.searchEditingId || String(state.globalQuery || '').trim()) {
+    commitSearchInput({ render: false });
+  }
+  closeSearchFacetMenu();
+  state.searchMode = mode;
+  try { localStorage.setItem('al47_search_mode', mode); } catch (e) {}
+  applySearchModeUI();
+  clearTimeout(staffVaTimer);
+  staffVaSeq++;
+  state.globalQuery = name;
+  state.staffVa = { ...blankStaffVa(), query: name, mode, pinnedPid: pid, loading: true };
+  const gsi = $('#global-search-input');
+  if (gsi) gsi.value = name;
+  syncEditingTagFromDraft();
+  scheduleStaffVaSearch(name, 0, pid ? { pid } : undefined);
+  if (state.module === 'rank') renderRanking();
+  else renderChips();
+  if (gsi) {
+    try {
+      gsi.focus();
+      const end = gsi.value.length;
+      gsi.setSelectionRange(end, end);
+    } catch (e) {}
+  }
+  updateSearchDropdown();
 }
 
 function catalogStats() {
@@ -5448,7 +5542,7 @@ function renderSchedule() {
       return `<div class="schedule-card ${watched ? 'watched' : ''} ${a.is_manual ? 'manual' : ''} ${selected ? 'selected' : ''}" data-sid="${esc(rawId)}" data-broadcast-id="${esc(a.id)}">
         <div class="sc-head">
           <span class="sc-title" data-open-detail="${esc(rawId)}">${esc(a.title || '—')}</span>
-          ${a.is_manual ? `<button type="button" class="sc-badge sc-remove" data-remove-broadcast="${esc(a.id)}" title="移除该手动排期">移除</button>` : ''}
+          <button type="button" class="icon-x sc-state-btn ${watched ? 'is-watched' : ''}" data-schedule-toggle="${esc(rawId)}" data-schedule-id="${esc(a.id)}" data-manual="${a.is_manual ? '1' : '0'}" title="${watched ? (a.is_manual ? '移除该手动排期' : '设为抛弃') : '设为已看'}">${watched ? '−' : '+'}</button>
         </div>
         <div class="sc-info">首播 ${esc(a.air_date || '未知')} · 更新 <span class="editable" data-edit-time="${esc(a.id)}" title="双击修改更新时间">${esc(a.update_time || '未知')}</span></div>
         <div class="sc-progress"><div class="sc-progress-fill" style="width:${pct}%"></div><span class="sc-progress-text">已更 ${aired}/${total || '—'} 集</span></div>
@@ -5479,6 +5573,16 @@ function setBroadcastField(id, field, value) {
   api.saveBroadcastData(state.data.broadcast).then(() => {
     renderSchedule();
   }).catch(e => toast('保存失败：' + e, 'error'));
+}
+
+async function markScheduleWatched(rawId) {
+  rawId = String(rawId || '').replace(/^manual_/, '');
+  if (!rawId) return;
+  if (!state.watched.has(rawId)) {
+    state.watched.add(rawId);
+    try { await api.saveWatched(Array.from(state.watched)); } catch (e) { toast('保存已看失败：' + e, 'error'); }
+  }
+  queueBangumiWatchedSync(rawId, true);
 }
 
 async function removeManualBroadcast(id) {
@@ -5539,7 +5643,7 @@ function renderPlan() {
       const selected = state.selectedSid === sid;
       const prevSec = sec > 0 ? sec - 1 : null;
       const nextSec = sec < 2 ? sec + 1 : null;
-      return `<div class="plan-card section-${sec} ${selected ? 'selected' : ''}" data-sid="${esc(sid)}" data-section="${sec}" draggable="true" style="--pi:${Math.min(pIdx, 10)}">
+      return `<div class="plan-card section-${sec} ${selected ? 'selected' : ''}" data-sid="${esc(sid)}" data-section="${sec}" style="--pi:${Math.min(pIdx, 10)}">
         <div class="plan-card-head">
           <span class="plan-card-title" data-open-detail="${esc(sid)}">${esc(title)}</span>
           <button class="icon-x" data-remove-plan="${esc(sid)}" title="移除">×</button>
@@ -5559,7 +5663,7 @@ function renderPlan() {
     }).join('');
     return `<div class="plan-col${sec === 2 ? ' plan-col-wide' : ''}" data-plan-section="${sec}">
       <div class="plan-col-head"><span class="plan-col-title">${PLAN_LABEL[sec]}</span><span class="plan-col-count">${arr.length} 部</span></div>
-      ${cards ? `<div class="plan-cards">${cards}</div>` : '<div class="day-empty">拖拽作品到这里</div>'}
+      ${cards ? `<div class="plan-cards">${cards}</div>` : '<div class="day-empty">暂无作品，可通过上方搜索添加</div>'}
     </div>`;
   }).join('');
   box.innerHTML = cols;
@@ -5579,12 +5683,14 @@ function addPlanEntry(sid, section) {
       exist.section = Number(section);
       persistPlan();
       renderPlan();
+      queuePlanSectionSync(sid, section);
     }
     return false;
   }
   state.plan.push({ sid, section: Number(section) });
   persistPlan();
   renderPlan();
+  queuePlanSectionSync(sid, section);
   return true;
 }
 
@@ -5596,6 +5702,7 @@ function removePlanEntry(sid, cardEl) {
     state.plan = state.plan.filter(e => String(e.sid) !== sid);
     persistPlan();
     renderPlan();
+    queueBangumiStatusSync(sid, 5);
     if (state.selectedSid === sid) closeInspector();
   };
   if (card && motionOK && !card.classList.contains('removing')) {
@@ -5610,9 +5717,11 @@ function movePlanEntry(sid, section) {
   sid = String(sid);
   const e = state.plan.find(x => String(x.sid) === sid);
   if (!e) return;
+  const prev = Number(e.section);
   e.section = Number(section);
   persistPlan();
   renderPlan();
+  if (prev !== Number(section)) queuePlanSectionSync(sid, section);
 }
 
 function renderDataPageValues() {
@@ -5634,8 +5743,15 @@ function renderDataPageValues() {
     <div class="kv"><span>历史数据</span><b>${hp}%</b></div>`;
   $$('.theme-swatch').forEach(el => el.classList.toggle('active', el.dataset.themeChoice === state.theme));
   ['update', 'history', 'sync'].forEach(syncTaskDOM);
+  renderBgmAuthUI();
   const B = $('#broadcast-progress');
   if (B) { B.textContent = state.tasks.broadcast.running ? (state.tasks.broadcast.text || '更新中…') : ''; B.classList.toggle('error', !!state.tasks.broadcast.error && !state.tasks.broadcast.running); if (!state.tasks.broadcast.running && state.tasks.broadcast.error) B.textContent = '更新失败：' + state.tasks.broadcast.error; }
+}
+
+function formatArchiveDate(value) {
+  const text = String(value || '');
+  if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`;
+  return text;
 }
 
 function syncTaskDOM(name) {
@@ -5643,14 +5759,57 @@ function syncTaskDOM(name) {
   const statusEl = $(`#task-${name}-status`);
   const barEl = $(`#task-${name}-bar`);
   const textEl = $(`#task-${name}-text`);
-  if (statusEl) {
-    statusEl.className = 'pill' + (t.running ? ' running' : t.error ? ' error' : (t.pct === 100 ? ' done' : ''));
-    statusEl.textContent = t.running ? (t.pct != null ? `进行中 ${t.pct}%` : '进行中') : t.error ? '失败' : (t.pct === 100 ? '完成' : '空闲');
+  let readyLabel = null;
+  let readyText = null;
+  let readyPct = null;
+  if (!t.running && !t.error && (name === 'update' || name === 'history')) {
+    if (name === 'update') {
+      if (state.appStatus.archive_fresh) {
+        readyLabel = '最新';
+        readyPct = 100;
+        const dateText = formatArchiveDate(state.appStatus.archive_date);
+        readyText = dateText ? `当前归档已是最新（${dateText}）` : '当前归档已是最新';
+      } else {
+        readyLabel = '可更新';
+        readyPct = 0;
+        readyText = state.appStatus.archive_date ? '归档已超过 7 天，建议更新' : '尚未获取归档数据';
+      }
+    } else {
+      const count = Number(state.appStatus.history_count) || 0;
+      const total = Number(state.appStatus.history_total) || 13;
+      if (state.appStatus.history_complete) {
+        readyLabel = '完整';
+        readyPct = 100;
+        readyText = `历史数据已完整（${count}/${total}）`;
+      } else {
+        readyLabel = '未完整';
+        readyPct = clamp(Number(state.appStatus.history_progress) || 0, 0, 100);
+        readyText = `历史数据 ${count}/${total}`;
+      }
+    }
   }
-  if (barEl) barEl.style.width = (t.running || t.pct === 100 ? clamp(Number(t.pct) || 0, 0, 100) : 0) + '%';
+  if (statusEl) {
+    if (t.running) {
+      statusEl.className = 'pill running';
+      statusEl.textContent = t.pct != null ? `进行中 ${t.pct}%` : '进行中';
+    } else if (t.error) {
+      statusEl.className = 'pill error';
+      statusEl.textContent = '失败';
+    } else if (readyLabel) {
+      statusEl.className = 'pill' + (readyPct === 100 ? ' done' : '');
+      statusEl.textContent = readyLabel;
+    } else {
+      statusEl.className = 'pill' + (t.pct === 100 ? ' done' : '');
+      statusEl.textContent = t.pct === 100 ? '完成' : '空闲';
+    }
+  }
+  if (barEl) {
+    const pct = t.running ? (Number(t.pct) || 0) : t.error ? 0 : (readyPct != null ? readyPct : (t.pct === 100 ? 100 : 0));
+    barEl.style.width = clamp(pct, 0, 100) + '%';
+  }
   if (textEl) {
     textEl.className = 'task-text' + (t.error && !t.running ? ' error' : '');
-    textEl.textContent = t.running ? (t.text || '处理中…') : t.error ? t.error : (t.text || '');
+    textEl.textContent = t.running ? (t.text || '处理中…') : t.error ? t.error : (readyText != null ? readyText : (t.text || ''));
   }
 }
 
@@ -5658,12 +5817,54 @@ async function refreshAppStatus() {
   try {
     const s = await api.getAppStatus();
     if (s && !s.error) {
-      state.appStatus.archive_date = s.archive_date || '';
-      state.appStatus.history_progress = Number(s.history_progress) || 0;
+      Object.assign(state.appStatus, {
+        archive_date: s.archive_date || '',
+        archive_age_days: s.archive_age_days != null ? Number(s.archive_age_days) : null,
+        archive_fresh: !!s.archive_fresh,
+        history_progress: Number(s.history_progress) || 0,
+        history_count: Number(s.history_count) || 0,
+        history_total: Number(s.history_total) || 13,
+        history_complete: !!s.history_complete,
+      });
       renderTopStatus();
       renderDataPageValues();
     }
   } catch (e) {}
+}
+
+const BGM_PLAN_SECTION_TYPES = { 0: 3, 1: 1, 2: 4 };
+
+function queueBangumiStatusSync(sid, collectionType) {
+  if (!state.bgmAuth || !state.bgmAuth.loggedIn) return;
+  sid = String(sid || '').replace(/^manual_/, '');
+  if (!/^\d+$/.test(sid)) return;
+  const inBroadcast = (state.data.broadcast || []).some(a => String(a.id).replace(/^manual_/, '') === sid);
+  if (!state.metaBySid.has(sid) && !state.animeBrief[sid] && !state.plan.some(e => String(e.sid) === sid) && !inBroadcast) return;
+  state._bgmSyncQueue = (state._bgmSyncQueue || Promise.resolve()).then(async () => {
+    let resp = null;
+    try {
+      resp = await api.setBangumiStatus(sid, collectionType);
+    } catch (e) {
+      toast('Bangumi 同步失败：' + String(e.message || e), 'error');
+      return;
+    }
+    if (resp && resp.error) {
+      toast('Bangumi 同步失败：' + resp.error, 'error');
+      if (resp.auth_expired) {
+        state.bgmAuth = { loggedIn: false, loading: false, user: null };
+        renderBgmAuthUI();
+      }
+    }
+  }).catch(() => {});
+}
+
+function queueBangumiWatchedSync(sid, isWatched) {
+  queueBangumiStatusSync(sid, isWatched ? 2 : 5);
+}
+
+function queuePlanSectionSync(sid, section) {
+  const sec = Number(section);
+  queueBangumiStatusSync(sid, BGM_PLAN_SECTION_TYPES[sec] != null ? BGM_PLAN_SECTION_TYPES[sec] : 1);
 }
 
 async function toggleWatched(sid) {
@@ -5671,7 +5872,9 @@ async function toggleWatched(sid) {
   if (state.watched.has(sid)) state.watched.delete(sid);
   else state.watched.add(sid);
   const list = Array.from(state.watched);
+  const isWatchedNow = state.watched.has(sid);
   try { await api.saveWatched(list); } catch (e) { toast('保存已看失败：' + e, 'error'); }
+  queueBangumiWatchedSync(sid, isWatchedNow);
   if (state.module === 'rank' && (state.filters.watchedFilter !== 'all' || hasActiveSearch())) {
     renderRanking('filter');
   } else {
@@ -5723,7 +5926,9 @@ async function toggleWatched(sid) {
         const rows = Array.from(card.querySelectorAll('.rank-row'));
         const w = rows.filter(r => r.classList.contains('watched')).length;
         const gp = card.querySelector('.group-progress');
-        if (gp) gp.textContent = groupProgressText(rows.length, w);
+        const grp = (lastRankListGroups || []).find(x => x.key === card.dataset.gkey);
+        const groupItems = grp ? grp.items : rows.map(r => ({ item: state.metaBySid.get(String(r.dataset.sid)) || { subject_id: r.dataset.sid } }));
+        if (gp) gp.textContent = groupProgressText(rows.length, w, groupItems);
       }
     }
   }
@@ -6363,7 +6568,7 @@ function updateSearchDropdown() {
     }
   } else {
     const sv = state.staffVa;
-    const svReady = !!(sv && sv.query === raw && sv.mode === mode);
+    const svReady = !!(sv && sv.query === raw && sv.mode === mode && !sv.loading);
     const persons = svReady && Array.isArray(sv.persons) ? sv.persons : [];
     if (!svReady) {
       html += `<div class="search-group-label">正在搜索${esc(meta.label)}…</div>`;
@@ -6474,11 +6679,12 @@ async function addLocalBroadcastAnime(sid) {
     toast('保存失败：' + e, 'error');
     return;
   }
+  await markScheduleWatched(rawId);
   const input = $('#manual-input');
   if (input) input.value = '';
   hideLocalSearch('schedule');
   renderSchedule();
-  toast('已加入时间表', 'success');
+  toast('已加入时间表并标记已看', 'success');
 }
 
 function applyGlobalSearchFilter() {
@@ -6699,13 +6905,6 @@ function applyPersonFacetSearch(person, facet) {
   return tag;
 }
 
-function persistUsername() {
-  clearTimeout(persistUsername._timer);
-  persistUsername._timer = setTimeout(() => {
-    try { api.saveUsername(state.username); } catch (e) {}
-  }, 300);
-}
-
 function setTask(name, patch) {
   Object.assign(state.tasks[name], patch);
   if (name !== 'broadcast') syncTaskDOM(name);
@@ -6827,10 +7026,119 @@ async function runHistory() {
   pollHistoryLoop();
 }
 
-function applySyncResult(watched) {
-  if (!Array.isArray(watched)) return;
-  state.watched = new Set(watched.map(String));
+function applySyncResult(watched, plan) {
+  if (Array.isArray(watched)) state.watched = new Set(watched.map(String));
+  if (Array.isArray(plan)) {
+    state.plan = plan.map(e => ({
+      sid: String(e.sid),
+      section: [0, 1, 2].includes(Number(e.section)) ? Number(e.section) : 1,
+    }));
+  }
   renderAll();
+}
+
+function renderBgmAuthUI() {
+  const auth = state.bgmAuth || { loggedIn: false, loading: false, user: null };
+  const pill = $('#bgm-auth-status');
+  if (pill) {
+    pill.className = 'pill' + (auth.loggedIn ? ' done' : '');
+    pill.textContent = auth.loading ? '检查中' : (auth.loggedIn ? '已登录' : '未登录');
+  }
+  const loggedOut = $('#bgm-logged-out');
+  const loggedIn = $('#bgm-logged-in');
+  if (loggedOut) loggedOut.classList.toggle('hidden', !!auth.loggedIn);
+  if (loggedIn) loggedIn.classList.toggle('hidden', !auth.loggedIn);
+  if (auth.loggedIn && auth.user) {
+    const user = auth.user;
+    const username = String(user.username || '').trim();
+    const nameEl = $('#bgm-username');
+    if (nameEl) nameEl.textContent = user.nickname || username || 'Bangumi 用户';
+    const idEl = $('#bgm-user-id');
+    if (idEl) idEl.textContent = username ? '@' + username : '';
+    const userHref = username ? 'https://bgm.tv/user/' + encodeURIComponent(username) : '';
+    [nameEl, idEl].forEach(el => {
+      if (!el) return;
+      if (userHref) el.setAttribute('href', userHref);
+      else el.removeAttribute('href');
+    });
+    const av = $('#bgm-avatar');
+    if (av) {
+      const avatarUrl = String(user.avatar || '').trim();
+      if (avatarUrl) {
+        av.style.backgroundImage = `url("${avatarUrl.replace(/"/g, '%22')}")`;
+        av.classList.add('has-img');
+        av.textContent = '';
+      } else {
+        av.style.backgroundImage = '';
+        av.classList.remove('has-img');
+        av.textContent = String(user.nickname || user.username || 'B').slice(0, 1).toUpperCase();
+      }
+    }
+  }
+}
+
+async function refreshBgmAuth() {
+  try {
+    const resp = await api.bangumiGetAuth();
+    const loggedIn = !!(resp && resp.logged_in);
+    state.bgmAuth = { loggedIn, loading: false, user: resp && resp.user ? resp.user : null };
+  } catch (e) {
+    state.bgmAuth = { loggedIn: false, loading: false, user: null };
+  }
+  renderBgmAuthUI();
+  if (!state.tasks.sync.running && !state.tasks.sync.error) {
+    if (state.bgmAuth.loggedIn) {
+      const patch = { pct: 100 };
+      if (!state.tasks.sync.text) patch.text = '已登录，收藏与追番状态已同步';
+      setTask('sync', patch);
+    } else {
+      setTask('sync', { pct: 0, text: '' });
+    }
+  }
+}
+
+async function runBgmLogin() {
+  if (state.tasks.sync.running) return;
+  const input = $('#bgm-token-input');
+  const token = ((input && input.value) || '').trim();
+  if (!token) {
+    toast('请输入 Bangumi Access Token', 'error');
+    return;
+  }
+  const btn = $('#bgm-login-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '登录中…'; }
+  setTask('sync', { running: true, text: '正在验证 Bangumi 账号并同步收藏…', pct: 0, error: '' });
+  try {
+    const resp = await api.bangumiLogin(token);
+    if (resp && resp.error) throw new Error(resp.error);
+    if (!resp || resp.logged_in === false) throw new Error('未能获取 Bangumi 登录状态');
+    state._bgmSyncQueue = Promise.resolve();
+    state.bgmAuth = { loggedIn: true, loading: false, user: resp.user || null };
+    renderBgmAuthUI();
+    if (input) input.value = '';
+    if (Array.isArray(resp.watched) || Array.isArray(resp.plan)) applySyncResult(resp.watched, resp.plan);
+    const count = Array.isArray(resp.watched) ? resp.watched.length : null;
+    const planCount = Array.isArray(resp.plan) ? resp.plan.length : null;
+    const msg = count != null
+      ? `登录成功，已同步已看 ${count} 部${planCount != null ? `、计划 ${planCount} 部` : ''}`
+      : 'Bangumi 账号登录成功';
+    setTask('sync', { running: false, pct: 100, text: msg, error: '' });
+    toast(msg, 'success');
+  } catch (e) {
+    const msg = String(e.message || e);
+    setTask('sync', { running: false, error: msg, text: '' });
+    toast('登录失败：' + msg, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '登录'; }
+  }
+}
+
+async function runBgmLogout() {
+  try { await api.bangumiLogout(); } catch (e) {}
+  state.bgmAuth = { loggedIn: false, loading: false, user: null };
+  renderBgmAuthUI();
+  setTask('sync', { running: false, text: '', pct: 0, error: '' });
+  toast('已退出 Bangumi 账号', 'info');
 }
 
 async function pollSyncLoop() {
@@ -6849,10 +7157,12 @@ async function pollSyncLoop() {
       continue;
     }
     if (status === 'done') {
-      const watched = Array.isArray(st.result) ? st.result : null;
+      const result = st && st.result;
+      const watched = Array.isArray(result) ? result : (result && Array.isArray(result.watched) ? result.watched : null);
+      const plan = result && Array.isArray(result.plan) ? result.plan : null;
       const count = watched ? watched.length : null;
       setTask('sync', { running: false, pct: 100, text: count != null ? `同步完成，已看 ${count} 部` : '同步完成', error: '' });
-      if (watched) applySyncResult(watched);
+      if (watched || plan) applySyncResult(watched, plan);
       toast(count != null ? `同步完成，已看 ${count} 部` : '同步完成', 'success');
       break;
     }
@@ -6873,17 +7183,13 @@ async function pollSyncLoop() {
 
 async function runSync() {
   if (state.tasks.sync.running) return;
-  const userInput = $('#data-username-input');
-  state.username = ((userInput && userInput.value) || state.username || '').trim();
-  if (userInput && userInput.value !== state.username) userInput.value = state.username;
-  if (!state.username) {
-    toast('请输入 Bangumi 用户名或 ID', 'error');
+  if (!state.bgmAuth || !state.bgmAuth.loggedIn) {
+    toast('请先登录 Bangumi 账号', 'error');
     return;
   }
-  persistUsername();
-  setTask('sync', { running: true, text: '准备同步…', pct: 0, error: '' });
+  setTask('sync', { running: true, text: '准备同步已看收藏…', pct: 0, error: '' });
   try {
-    const resp = await api.startSyncTask(state.username);
+    const resp = await api.startSyncTask();
     if (resp && resp.error) throw new Error(resp.error);
     if (resp && resp.success === false && resp.status !== 'running') throw new Error('任务未能启动');
   } catch (e) {
@@ -7001,13 +7307,17 @@ function recommendPlanAnimes(count) {
     ((Number(x.overall_rank) || 999999) - (Number(y.overall_rank) || 999999)) ||
     (Number(x.subject_id) - Number(y.subject_id)));
   let added = 0;
+  const addedSids = [];
   for (const a of cands.slice(0, count)) {
-    state.plan.push({ sid: String(a.subject_id), section: 1 });
+    const sid = String(a.subject_id);
+    state.plan.push({ sid, section: 1 });
+    addedSids.push(sid);
     added++;
   }
   if (added) {
     persistPlan();
     renderPlan();
+    addedSids.forEach(sid => queuePlanSectionSync(sid, 1));
     toast(`已推荐 ${added} 部到计划补`, 'success');
   } else {
     toast('没有符合条件的推荐作品', 'info');
@@ -7031,14 +7341,16 @@ async function addManualBroadcast() {
     if (resp && resp.error) throw new Error(resp.error);
     const anime = resp && resp.anime;
     if (!anime) throw new Error('未获取到作品信息');
-    if ((state.data.broadcast || []).some(a => String(a.id) === String(anime.id))) {
+    const rawId = String(anime.id || '').replace(/^manual_/, '');
+    if ((state.data.broadcast || []).some(a => String(a.id).replace(/^manual_/, '') === rawId)) {
       toast('该作品已在排期中', 'info');
     } else {
       state.data.broadcast.push(anime);
       await api.saveBroadcastData(state.data.broadcast);
+      await markScheduleWatched(rawId);
       input.value = '';
       renderSchedule();
-      toast('已加入时间表', 'success');
+      toast('已加入时间表并标记已看', 'success');
     }
   } catch (e) {
     toast('添加失败：' + String(e.message || e), 'error');
@@ -7151,6 +7463,12 @@ function openCharacter(cid) {
   const raw = String(cid || '').replace(/^manual_/, '');
   if (!raw) return;
   openUrlSafe('https://bgm.tv/character/' + encodeURIComponent(raw));
+}
+
+function openPerson(pid) {
+  const raw = String(pid || '').replace(/^manual_/, '');
+  if (!raw) return;
+  openUrlSafe('https://bgm.tv/person/' + encodeURIComponent(raw));
 }
 
 function openBili(title) {
@@ -7399,15 +7717,23 @@ function bindEvents() {
   $('#theme-toggle-btn').addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark', true));
   $$('.theme-swatch').forEach(el => el.addEventListener('click', () => applyTheme(el.dataset.themeChoice, true)));
 
-  const dataUser = $('#data-username-input');
-  const onUsernameInput = (e) => {
-    state.username = e.target.value.trim();
-    persistUsername();
-    if (state.module === 'data') renderDataPageValues();
-  };
-  if (dataUser) dataUser.addEventListener('input', onUsernameInput);
-  const dataSyncBtn = $('#data-sync-btn');
-  if (dataSyncBtn) dataSyncBtn.addEventListener('click', runSync);
+  const bgmLoginBtn = $('#bgm-login-btn');
+  if (bgmLoginBtn) bgmLoginBtn.addEventListener('click', runBgmLogin);
+  const bgmTokenInput = $('#bgm-token-input');
+  if (bgmTokenInput) bgmTokenInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); runBgmLogin(); }
+  });
+  const bgmTokenHelpBtn = $('#bgm-token-help-btn');
+  if (bgmTokenHelpBtn) bgmTokenHelpBtn.addEventListener('click', () => api.openUrl('https://next.bgm.tv/demo/access-token'));
+  const bgmSyncBtn = $('#bgm-sync-btn');
+  if (bgmSyncBtn) bgmSyncBtn.addEventListener('click', runSync);
+  const bgmLogoutBtn = $('#bgm-logout-btn');
+  if (bgmLogoutBtn) bgmLogoutBtn.addEventListener('click', runBgmLogout);
+  $$('.bgm-user-link').forEach(el => el.addEventListener('click', (e) => {
+    e.preventDefault();
+    const href = el.getAttribute('href');
+    if (href) openUrlSafe(href);
+  }));
 
   $$('#rank-tabs button').forEach(b => b.addEventListener('click', () => {
     if (state.rankingTab === b.dataset.view) return;
@@ -7816,10 +8142,21 @@ function bindEvents() {
   });
   $('#broadcast-update-btn').addEventListener('click', runBroadcastUpdate);
   const broadcastList = $('#broadcast-list');
-  broadcastList.addEventListener('click', (e) => {
+  broadcastList.addEventListener('click', async (e) => {
     if (e.target.closest('[data-edit-time]')) return;
-    const removeBroadcast = e.target.closest('[data-remove-broadcast]');
-    if (removeBroadcast) { e.stopPropagation(); removeManualBroadcast(removeBroadcast.dataset.removeBroadcast); return; }
+    const toggle = e.target.closest('[data-schedule-toggle]');
+    if (toggle) {
+      e.stopPropagation();
+      const rawId = toggle.dataset.scheduleToggle;
+      const entryId = toggle.dataset.scheduleId || rawId;
+      if (toggle.dataset.manual === '1' && state.watched.has(rawId)) {
+        await toggleWatched(rawId);
+        await removeManualBroadcast(entryId);
+        return;
+      }
+      toggleWatched(rawId);
+      return;
+    }
     const detail = e.target.closest('[data-open-detail]');
     if (detail) { e.stopPropagation(); selectSubject(detail.dataset.openDetail); return; }
     const bgm = e.target.closest('[data-open-bgm]');
@@ -7888,41 +8225,6 @@ function bindEvents() {
     const card = e.target.closest('.plan-card[data-sid]');
     if (card) selectSubject(card.dataset.sid);
   });
-  planBoard.addEventListener('dblclick', (e) => {
-    if (e.target.closest('button')) return;
-    const card = e.target.closest('.plan-card[data-sid]');
-    if (card) removePlanEntry(card.dataset.sid, card);
-  });
-  planBoard.addEventListener('dragstart', (e) => {
-    const card = e.target.closest('.plan-card[data-sid]');
-    if (!card) return;
-    e.dataTransfer.setData('text/plain', card.dataset.sid);
-    e.dataTransfer.effectAllowed = 'move';
-    card.classList.add('dragging');
-  });
-  planBoard.addEventListener('dragend', (e) => {
-    const card = e.target.closest('.plan-card');
-    if (card) card.classList.remove('dragging');
-    $$('.plan-col.drag-over').forEach(el => el.classList.remove('drag-over'));
-  });
-  planBoard.addEventListener('dragover', (e) => {
-    const col = e.target.closest('.plan-col');
-    if (!col) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    $$('.plan-col.drag-over').forEach(el => { if (el !== col) el.classList.remove('drag-over'); });
-    col.classList.add('drag-over');
-  });
-  planBoard.addEventListener('drop', (e) => {
-    const col = e.target.closest('.plan-col');
-    if (!col) return;
-    e.preventDefault();
-    const sid = e.dataTransfer.getData('text/plain');
-    const sec = Number(col.dataset.planSection);
-    if (sid && !isNaN(sec)) movePlanEntry(sid, sec);
-    $$('.plan-col.drag-over').forEach(el => el.classList.remove('drag-over'));
-  });
-
   $('#task-update-btn').addEventListener('click', runUpdate);
   $('#task-history-btn').addEventListener('click', runHistory);
 
@@ -7943,8 +8245,12 @@ function bindEvents() {
       else if (act === 'bili') openBili(titleOf(sid));
       return;
     }
+    const careerSearch = e.target.closest('[data-search-career]');
+    if (careerSearch) { e.stopPropagation(); searchCareerPersonName(); return; }
+    const careerPerson = e.target.closest('[data-open-bgm-person]');
+    if (careerPerson) { e.stopPropagation(); openPerson(careerPerson.dataset.openBgmPerson); return; }
     const person = e.target.closest('[data-pid]');
-    if (person) { openCareer(person.dataset.pid, person.dataset.pname || ''); return; }
+    if (person) { openCareer(person.dataset.pid, person.dataset.pname || '', state.detailTab); return; }
     const charLink = e.target.closest('[data-bgm-char]');
     if (charLink) { openCharacter(charLink.dataset.bgmChar); return; }
     const career = e.target.closest('[data-bgm-sid]');
@@ -8041,14 +8347,7 @@ async function init() {
   updateRatingControls();
   syncFilterInputs();
   renderRanking();
-  try {
-    const u = await api.getSavedUsername();
-    if (u) {
-      state.username = String(u);
-      const dataUserInput = $('#data-username-input');
-      if (dataUserInput) dataUserInput.value = state.username;
-    }
-  } catch (e) {}
+  await refreshBgmAuth();
   try {
     const th = await api.getTheme();
     if (th === 'light' || th === 'dark') applyTheme(th, false);

@@ -1,4 +1,4 @@
-# One-click build for AnimeList v4.6 (Windows / PowerShell)
+# One-click build for AnimeList v4.7 (Windows / PowerShell)
 # Usage: powershell -ExecutionPolicy Bypass -File .\tools\build.ps1
 # Output: dist\AnimeList_v4.exe and root AnimeList_v4.exe
 
@@ -18,9 +18,10 @@ if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
     --name AnimeList_v4 `
     --icon bgm.ico `
     --add-data "index.html;." `
-    --exclude-module PyQt6 --exclude-module PyQt5 --exclude-module PySide2 --exclude-module PySide6 `
+    --exclude-module PyQt6 --exclude-module PyQt5 --exclude-module PySide2 --exclude-module PySide6 --exclude-module qtpy `
     --exclude-module setuptools --exclude-module pkg_resources --exclude-module distutils `
-    --exclude-module pythonwin --exclude-module win32ui --exclude-module win32com --exclude-module win32 `
+    --exclude-module pythonwin --exclude-module win32ui --exclude-module win32com --exclude-module pywin --exclude-module win32 --exclude-module pywintypes `
+    --exclude-module ujson --exclude-module mypyc --exclude-module tkinter --exclude-module idlelib `
     main.py
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 

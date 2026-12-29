@@ -1,8 +1,27 @@
-# AnimeList v4.6
+# AnimeList v4.7
 
 AnimeList 是一个面向 Bangumi 用户的 Windows 桌面番剧榜单与追番管理工具，基于 Python、pywebview 和本地归档数据构建。
 
 从 [Releases](https://github.com/crimsonAries/AnimeList/releases) 下载完整包，解压后直接运行 `AnimeList_v4.exe`。完整包已包含本地榜单数据，无需首次下载归档。
+
+## v4.7 更新
+
+- 新增 Bangumi 账号登录（个人访问令牌），账号信息保存在本地 `date/bgm_auth.json`
+- 登录或同步时使用 Bangumi 账号数据覆盖本地已看列表和补番计划表：
+  - “看过” → 已看
+  - “在看” → 正在补
+  - “想看” → 计划补
+  - “搁置” → 排除项
+- 排行榜切换已看状态同步到 Bangumi：勾选写入“看过”，取消勾选写入“抛弃”
+- 补番计划表切换分组同步到 Bangumi：正在补/计划补/排除项对应“在看/想看/搁置”，移除卡片写入“抛弃”
+- 新番时间表卡片右上角新增 `+/-` 按钮，切换“已看/抛弃”；手动添加作品自动标记已看，点击 `-` 移除排期
+- 修复 Bangumi 收藏写入返回 HTTP 202 被误判为同步失败的问题，并放宽写入超时
+- 重启软件后，已登录账号的同步进度条保持满进度显示
+- 履历页人物名字可跳转 Bangumi 人物页，标题行右侧“搜索”可一键填入顶栏搜索并展开匹配；登录账号昵称与 `@用户名` 可跳转 Bangumi 用户页
+- 榜单分组右侧完成率改为按等级权重计算的加权完成率，文案保持不变
+- 移除原先按 Bangumi 用户名拉取公开收藏的同步方式
+- 数据页“更新归档”和“构建历史”卡片在无需更新时显示“最新”和“完整”
+- 本地发布包不包含账号令牌等个人数据
 
 ## v4.6 更新
 
@@ -55,8 +74,8 @@ AnimeList 是一个面向 Bangumi 用户的 Windows 桌面番剧榜单与追番�
 - 作品详情：简介、标签、制作人员、角色声优与人物履历（修复声优 / 角色履历加载失败：`career_va` 数据为 `[作品ID, 角色ID, 角色类型]` 三元组，旧版二元解包会抛出异常导致履历为空）
 - 六维面板、历史趋势与评分 / 热度分级设置
 - 新番时间表：按周展示、隐藏未看、更新时间编辑
-- 补番计划：拖拽分组、推荐一部 / 十部
-- 支持 Bangumi 用户追番状态同步
+- 补番计划表：使用左右按钮调整分组、一键移除，推荐一部 / 十部
+- Bangumi 账号登录，已看、补番与抛弃状态同步
 - 列表 / 矩阵视图、季度 / 年份模式、丰富的筛选与评级阈值
 
 ## 环境要求
@@ -88,13 +107,13 @@ powershell -ExecutionPolicy Bypass -File .\tools\build.ps1
 
 ```powershell
 # 生成用于公开发布的清洁完整包（推荐）
-.\.venv\Scripts\python tools\package_release.py --out ..\.. --name AnimeList_v4.6-full-win64 --clean
+.\.venv\Scripts\python tools\package_release.py --out ..\.. --name AnimeList_v4.7-full-win64 --clean
 
 # 本地自用包（保留个人已看、用户名与补番计划）
 .\.venv\Scripts\python tools\package_release.py --out ..\..
 ```
 
-默认在上级目录生成通用的 `AnimeList_v4_release\` 文件夹与 `AnimeList_v4_release.zip`，不再为每个小版本单独建立 4.6 命名的 release 文件夹。`--clean` 会清空补番计划、移除手动排期与 `user_data.json`，并从 `app_state.json` 中移除用户名等个人信息。生成的 zip 包含 exe、`date/` 本地数据、`README.md` 与 `LICENSE`，可直接上传到 GitHub Release。
+默认在上级目录生成通用的 `AnimeList_v4_release\` 文件夹与 `AnimeList_v4_release.zip`，不再为每个小版本单独建立版本命名的 release 文件夹。`--clean` 会清空补番计划、移除手动排期与 `user_data.json`，并从 `app_state.json` 中移除用户名等个人信息。生成的 zip 包含 exe、`date/` 本地数据、`README.md` 与 `LICENSE`，可直接上传到 GitHub Release。
 
 ## 数据说明
 
@@ -108,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\build.ps1
 
 ```text
 main.py                 Python 主程序与后端接口
-index.html              前端界面（v4.6 霓虹磨砂主题与转场动效）
+index.html              前端界面（v4.7 霓虹磨砂主题与转场动效）
 bgm.ico                 项目图标
 AnimeList_v4.exe        程序本体（构建产物）
 README.md               项目说明

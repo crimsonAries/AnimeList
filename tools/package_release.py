@@ -1,4 +1,4 @@
-"""Build the self-contained AnimeList v4.6 Windows release folder and zip.
+"""Build the self-contained AnimeList v4.7 Windows release folder and zip.
 
 Usage:
     python tools/package_release.py [--out <dir>] [--name <release-name>] [--clean]
