@@ -60,7 +60,7 @@ HISTORY_KEEP = 13
 # 季度归属一律以归档日期所在季度为准，而不是运行当天。
 HISTORY_RULE_VERSION = 2
 DATA_RULE_VERSION = 2
-DETAIL_SCHEMA_VERSION = 4  # v2: meta_tags; v3/v4: 详情数据保存 is_long_running（超长连载标记及判定规则）
+DETAIL_SCHEMA_VERSION = 5  # v2: meta_tags; v3/v4: is_long_running; v5: 周变化按上一周归档/历史快照计算
 PAST_MIN_SCORE_COUNT = 100
 CURRENT_MIN_SCORE_COUNT = 10
 BGM_AUTH_FILE = os.path.join(DATA_ROOT, "bgm_auth.json")
@@ -2458,21 +2458,46 @@ def update_local_data():
         final_data["broadcast"] = old_data.get("broadcast", [])
         final_data["plan"] = old_data.get("plan", [])
         prev_map = {}
-        for key in ('rank', 'rating', 'collect'):
-            for group in old_data.get(key, []) or []:
-                if not isinstance(group, (list, tuple)) or len(group) < 2:
-                    continue
-                for old_item in group[1] or []:
-                    sid = str(old_item.get('subject_id'))
-                    if not sid or sid in prev_map:
+        current_date_key = archive_dt.strftime('%Y-%m-%d')
+        history_snapshots = (load_history_data().get('snapshots') or {})
+        previous_dates = sorted(str(d) for d in history_snapshots.keys() if str(d) < current_date_key)
+        used_history_delta = False
+        # 周变化优先取上一周历史快照（同一归档重算时也不会把上周变成自己）
+        if previous_dates:
+            prev_snapshot = history_snapshots.get(previous_dates[-1])
+            if isinstance(prev_snapshot, dict) and prev_snapshot:
+                for sid, val in prev_snapshot.items():
+                    if not isinstance(val, dict):
                         continue
-                    prev_score = old_item.get('score_exact')
-                    if prev_score is None:
-                        prev_score = old_item.get('score_num')
-                    prev_map[sid] = {
-                        'score': prev_score,
-                        'pop': old_item.get('pop_count'),
+                    prev_map[str(sid)] = {
+                        'score': val.get('score'),
+                        'pop': val.get('collect'),
                     }
+                used_history_delta = True
+        if not used_history_delta:
+            same_archive_rebuild = str(old_data.get('archive_date') or '') == current_date_key
+            for key in ('rank', 'rating', 'collect'):
+                for group in old_data.get(key, []) or []:
+                    if not isinstance(group, (list, tuple)) or len(group) < 2:
+                        continue
+                    for old_item in group[1] or []:
+                        sid = str(old_item.get('subject_id'))
+                        if not sid or sid in prev_map:
+                            continue
+                        if same_archive_rebuild and old_item.get('prev_score') is not None:
+                            prev_score = old_item.get('prev_score')
+                        else:
+                            prev_score = old_item.get('score_exact')
+                            if prev_score is None:
+                                prev_score = old_item.get('score_num')
+                        if same_archive_rebuild and old_item.get('prev_pop') is not None:
+                            prev_pop = old_item.get('prev_pop')
+                        else:
+                            prev_pop = old_item.get('pop_count')
+                        prev_map[sid] = {
+                            'score': prev_score,
+                            'pop': prev_pop,
+                        }
 
         def attach_delta(anime_item):
             prev = prev_map.get(str(anime_item.get('subject_id')))
