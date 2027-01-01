@@ -3609,6 +3609,19 @@ function hydratePayload(payload) {
     plan: d.plan || [],
     data_abs_quarter: d.data_abs_quarter
   };
+  // 筛选年份滑块同样以归档日期所在年份为准，而不是运行当天的年份
+  let archiveYear = 0;
+  const dataAbs = Number(d.data_abs_quarter);
+  if (Number.isFinite(dataAbs) && dataAbs > 0) archiveYear = Math.floor(dataAbs / 4);
+  if (!archiveYear) {
+    const am = String(d.archive_date || (state.appStatus && state.appStatus.archive_date) || '').match(/^(\d{4})/);
+    if (am) archiveYear = Number(am[1]);
+  }
+  if (!archiveYear) archiveYear = new Date().getFullYear();
+  state.currentYear = archiveYear;
+  state.yearBounds = { min: 1999, max: archiveYear + 2 };
+  state.filters.yearMin = 2000;
+  state.filters.yearMax = archiveYear + 1;
   state.animeBrief = payload.anime_map || d.anime_brief || {};
   state.watched = new Set((payload.watched || []).map(String));
   state.plan = Array.isArray(state.data.plan) ? state.data.plan.map(e => ({ sid: String(e.sid), section: Number(e.section) || 0 })) : [];
