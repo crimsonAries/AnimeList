@@ -5631,9 +5631,16 @@ function openPersonDetail(pid, name, mode, opts) {
   if (!pid) return;
   opts = opts || {};
   const m = (mode === 'staff' || mode === 'cast') ? mode : '';
-  const prev = captureInspectorSnapshot();
-  if (prev && !(prev.kind === 'person' && prev.pid === pid)) {
-    state.inspectorHistory.push(prev);
+  if (opts.fromSearch) {
+    // 从顶栏搜索直接打开人物：视为全新入口，不继承之前的作品/人物跳转历史，右上角显示关闭
+    state.inspectorHistory = [];
+  } else {
+    const prev = captureInspectorSnapshot();
+    if (prev && !(prev.kind === 'person' && prev.pid === pid)) {
+      // 跳转到已访问过的人物时，移除历史中旧的同一人物记录，保证历史路径不重复
+      state.inspectorHistory = state.inspectorHistory.filter(s => !(s.kind === 'person' && String(s.pid) === String(pid)));
+      state.inspectorHistory.push(prev);
+    }
   }
   state.inspectorKind = 'person';
   state.selectedPid = pid;
