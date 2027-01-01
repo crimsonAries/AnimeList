@@ -7879,7 +7879,7 @@ async function pollHistoryLoop() {
       state.historyCache.clear();
       state.historyDates = null;
       await refreshAppStatus();
-      if (state.selectedSid && state.detailTab === 'overview') renderInspector();
+      if (state.inspectorKind === 'anime' && state.selectedSid && state.detailTab === 'overview') renderInspector();
       toast('历史数据构建完成', 'success');
       break;
     }
@@ -8504,7 +8504,7 @@ function onRatingCutInput(e) {
   saveUiPrefs();
   renderRanking('filter');
   renderStats();
-  if (state.selectedSid) renderInspector();
+  if (state.inspectorKind === 'anime' && state.selectedSid) renderInspector();
 }
 
 function onHeatInput(e) {
@@ -8519,7 +8519,7 @@ function onHeatInput(e) {
   saveUiPrefs();
   renderRanking('filter');
   renderStats();
-  if (state.selectedSid) renderInspector();
+  if (state.inspectorKind === 'anime' && state.selectedSid) renderInspector();
 }
 
 function applyBackendUiPrefs(ui) {
@@ -8668,7 +8668,7 @@ function bindEvents() {
     state.pctMode = !state.pctMode;
     saveUiPrefs();
     renderRanking('filter');
-    if (state.selectedSid) renderInspector();
+    if (state.inspectorKind === 'anime' && state.selectedSid) renderInspector();
   });
   const openRatingPanel = () => {
     closeCollapsiblePanel(filterPanel, true);
@@ -8708,7 +8708,7 @@ function bindEvents() {
     saveUiPrefs();
     renderRanking('filter');
     renderStats();
-    if (state.selectedSid) renderInspector();
+    if (state.inspectorKind === 'anime' && state.selectedSid) renderInspector();
   });
   ratingPanel.addEventListener('input', (e) => {
     if (e.target.id === 'rating-cut-1' || e.target.id === 'rating-cut-2' || e.target.id === 'rating-cut-3') onRatingCutInput(e);
