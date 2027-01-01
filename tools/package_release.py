@@ -1,4 +1,4 @@
-"""Build the self-contained AnimeList v4.7 Windows release folder and zip.
+"""Build the self-contained AnimeList v4.8 Windows release folder and zip.
 
 Usage:
     python tools/package_release.py [--out <dir>] [--name <release-name>] [--clean]
@@ -28,6 +28,7 @@ DATA_FILES = (
     "detail_main.json",
     "detail_extra.json",
     "history_date.json",
+    "person_bench.json",
     "user_data.json",
     "app_state.json",
 )
@@ -70,7 +71,7 @@ def main():
             shutil.copy2(ROOT / doc, stage / doc)
 
     if args.clean:
-        for name in ("detail_main.json", "detail_extra.json", "history_date.json"):
+        for name in ("detail_main.json", "detail_extra.json", "history_date.json", "person_bench.json"):
             src = DATE / name
             if src.exists():
                 shutil.copy2(src, stage / "date" / name)

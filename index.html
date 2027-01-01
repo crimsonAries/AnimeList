@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>AnimeList v4.7</title>
+<title>AnimeList v4.8</title>
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="data:,">
 <style>
@@ -468,6 +468,62 @@ body.density-compact .schedule-card { padding: 7px; gap: 5px; }
 .career-pos-list { flex: 0 0 auto; min-width: 66px; max-width: 42%; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .career-pos { color: var(--muted); font-size: 11px; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; text-align: right; max-width: 100%; }
 .career-pos-link { color: var(--text-dim); font-size: 11px; line-height: 1.6; text-align: right; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.person-year-chart { position: relative; overflow: hidden; padding: 8px 10px 6px; background: var(--v-grad-panel); border: 1px solid var(--glass-edge); border-radius: 2px 11px 2px 11px; }
+.person-year-chart::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 46%, rgba(75, 155, 255, .12), transparent 58%); }
+.person-year-chart > * { position: relative; z-index: 1; }
+.person-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--muted); font-size: 11px; }
+.person-year-current { color: var(--muted); white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
+.person-year-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.person-year-grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 4; opacity: .65; animation: personYearFadeIn .8s ease-out both; }
+.person-year-line { fill: none; stroke: var(--cyan); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: personYearLineDraw 1.44s cubic-bezier(.22, .61, .36, 1) .12s both; }
+.person-year-area { fill: url(#personYearGrad); opacity: 0; animation: personYearAreaIn 1.6s ease-out .32s both; }
+.person-year-point { cursor: pointer; outline: none; }
+.person-year-point .trend-dot { opacity: 0; animation: personYearDotIn .64s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, .24s); }
+.person-year-label { fill: var(--muted); font-size: 9px; animation: personYearFadeIn .8s ease-out both; }
+@keyframes personYearLineDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes personYearAreaIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes personYearDotIn { from { opacity: 0; transform: scale(.2); } 60% { opacity: 1; } to { opacity: 1; transform: scale(1); } }
+@keyframes personYearFadeIn { from { opacity: 0; } to { opacity: 1; } }
+.person-pie-grid { display: flex; flex-direction: column; gap: 8px; }
+.person-pie-card { background: var(--v-grad-card); border: 1px solid var(--glass-edge); border-radius: 2px 11px 2px 11px; padding: 8px; overflow: hidden; }
+.person-pie-reveal { stroke-dasharray: var(--pie-c); stroke-dashoffset: var(--pie-c); animation: personPieReveal .95s linear 70ms both; }
+.person-pie-center, .person-pie-center-sub { animation: personPieTextIn .45s ease-out .42s both; }
+.person-pie-legend-row { animation: personPieTextIn .4s ease-out both; }
+.person-pie-legend-row:nth-child(1) { animation-delay: .14s; }
+.person-pie-legend-row:nth-child(2) { animation-delay: .19s; }
+.person-pie-legend-row:nth-child(3) { animation-delay: .24s; }
+.person-pie-legend-row:nth-child(4) { animation-delay: .29s; }
+.person-pie-legend-row:nth-child(5) { animation-delay: .34s; }
+.person-pie-legend-row:nth-child(6) { animation-delay: .39s; }
+.person-pie-legend-row:nth-child(7) { animation-delay: .44s; }
+.person-pie-legend-row:nth-child(8) { animation-delay: .49s; }
+@keyframes personPieReveal { from { stroke-dashoffset: var(--pie-c); } to { stroke-dashoffset: 0; } }
+@keyframes personPieTextIn { from { opacity: 0; } to { opacity: 1; } }
+.person-pie-title { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.person-pie-body { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
+.person-pie-svg { width: 160px; height: 160px; flex: 0 0 160px; }
+.person-pie-side { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+.person-pie-side-left { align-items: flex-end; }
+.person-pie-side-right { align-items: flex-start; }
+.person-pie-center { fill: var(--text); font-size: 12px; font-weight: 700; }
+.person-pie-center-sub { fill: var(--muted); font-size: 12px; font-weight: 600; }
+.person-pie-legend-row { display: flex; flex-direction: column; gap: 0; min-width: 0; max-width: 100%; font-size: 11px; color: var(--text-dim); line-height: 1.35; }
+.person-pie-legend-left { align-items: flex-end; text-align: right; }
+.person-pie-legend-right { align-items: flex-start; text-align: left; }
+.person-pie-legend-line { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; white-space: nowrap; }
+.person-pie-legend-left .person-pie-legend-line { justify-content: flex-end; }
+.person-pie-dot { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 8px; }
+.person-pie-legend-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-pie-legend-val { color: var(--muted); flex: 0 0 auto; font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 数据对齐上一行标签文字而不是颜色标识：左侧让出“标识8px+间距5px”，右侧同样缩进 */
+.person-pie-legend-left .person-pie-legend-val { padding-right: 13px; }
+.person-pie-legend-right .person-pie-legend-val { padding-left: 13px; }
+.person-rel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.person-rel-count-note { color: var(--muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.person-rel-item { grid-template-columns: minmax(0, 1fr); }
+.person-rel-link { color: var(--cyan); text-decoration: underline; text-underline-offset: 2px; }
+.person-rel-link:hover { color: var(--text); }
+.person-rel-shared { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .insp-empty { color: var(--muted); text-align: center; padding: 34px 16px; line-height: 1.8; }
 .loading-line { color: var(--muted); font-size: 12px; padding: 10px 0; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 16px); background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow); padding: 10px 14px; font-size: 12px; max-width: min(560px, 86vw); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 100; }
@@ -2399,6 +2455,22 @@ body[data-theme="light"] .rank-row:hover .rank-badge { color: var(--v-hover-text
    v4.7.0 — clickable detail tags + staff / VA search dropdown
    ============================================================ */
 .tag-chip { cursor: pointer; }
+.tag-chip.meta-tag {
+  border-color: color-mix(in srgb, var(--cyan) 64%, transparent);
+  background: linear-gradient(135deg, rgba(75, 155, 255, .24), rgba(75, 155, 255, .07));
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(75, 155, 255, .08);
+}
+.tag-chip.meta-tag:hover {
+  border-color: var(--cyan);
+  color: var(--text);
+}
+body[data-theme="light"] .tag-chip.meta-tag {
+  border-color: rgba(37, 111, 232, .52);
+  background: linear-gradient(135deg, rgba(37, 111, 232, .14), rgba(37, 111, 232, .05));
+  color: #1f3155;
+}
 .tag-chip.active {
   border-color: color-mix(in srgb, var(--cyan) 70%, transparent) !important;
   color: var(--text) !important;
@@ -2897,7 +2969,7 @@ body.window-morphing .app {
         <span class="nav-icon"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5"></path><path d="M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"></path></svg></span>
         <span class="nav-label">数据与设置</span>
       </button>
-      <div class="sidebar-foot"><span class="foot-dot"></span><span>ANIMELIST</span><b>v4.7</b></div>
+      <div class="sidebar-foot"><span class="foot-dot"></span><span>ANIMELIST</span><b>v4.8</b></div>
     </nav>
     <main class="workspace">
       <div id="page-wipe" class="page-wipe" aria-hidden="true">
@@ -3142,6 +3214,8 @@ const api = {
   getLocalData() { return window.pywebview.api.get_local_data(); },
   getLocalDataRaw() { return window.pywebview.api.get_local_data(false); },
   getAnimeDetail(id) { return window.pywebview.api.get_anime_detail(id); },
+  getPersonDetail(pid, mode) { return window.pywebview.api.get_person_detail(pid, mode || ''); },
+  getPersonCollaborators(pid) { return window.pywebview.api.get_person_collaborators(pid); },
   getPersonCareers(pid) { return window.pywebview.api.get_person_careers(pid); },
   searchStaffVa(query, mode, limit, pid, facet) { return window.pywebview.api.search_staff_va(query, mode, limit, pid, facet); },
   preloadStaffVaIndex() { return window.pywebview.api.preload_staff_va_index(); },
@@ -3182,7 +3256,8 @@ const api = {
   getUiSettings() { return window.pywebview.api.get_ui_settings(); },
   saveUiSettings(settings) { return window.pywebview.api.save_ui_settings(settings); },
   preloadDetailData() { return window.pywebview.api.preload_detail_data(); },
-  preloadDetailCareers() { return window.pywebview.api.preload_detail_extra(); }
+  preloadDetailCareers() { return window.pywebview.api.preload_detail_extra(); },
+  preloadPersonData() { return window.pywebview.api.preload_person_data(); }
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3278,6 +3353,23 @@ const state = {
   groupExpandAll: null,
   groupExpandHidden: new Set(),
   selectedSid: null,
+  inspectorKind: 'anime',
+  selectedPid: null,
+  personName: '',
+  personMode: '',
+  personTab: 'overview',
+  personDetail: null,
+  personLoading: false,
+  personError: '',
+  personCache: new Map(),
+  personPending: new Map(),
+  personCollab: null,
+  personCollabLoading: false,
+  personCollabError: '',
+  personCollabCache: new Map(),
+  personCollabPending: new Map(),
+  inspectorHistory: [],
+  personRelTab: 'all',
   detailCache: new Map(),
   detailPending: new Set(),
   careerCache: new Map(),
@@ -3621,7 +3713,7 @@ async function loadAllData() {
   hydratePayload(payload);
   state.loading = false;
   renderAll();
-  try { api.preloadDetailData(); } catch (e) {}
+  schedulePersonPrewarm();
 }
 
 function renderAll() {
@@ -3646,6 +3738,13 @@ function itemTagNameSet(item) {
   const names = new Set();
   for (const t of raw) {
     const name = String(Array.isArray(t) ? (t[0] || '') : ((t && t.name) || '')).trim().toLowerCase();
+    if (name) names.add(name);
+  }
+  const metaRaw = (brief && Array.isArray(brief.meta_tags) && brief.meta_tags.length)
+    ? brief.meta_tags
+    : ((item && Array.isArray(item.meta_tags)) ? item.meta_tags : []);
+  for (const t of metaRaw) {
+    const name = String(t || '').trim().toLowerCase();
     if (name) names.add(name);
   }
   return names;
@@ -3686,14 +3785,29 @@ function matchesFilters(item, year, pos, future, skipRank) {
   return true;
 }
 
+function archiveQuarterInfo() {
+  // 当前季度一律按归档日期所在季度（后端写入 data_abs_quarter），而不是运行当天
+  const marker = Number(state.data && state.data.data_abs_quarter);
+  if (Number.isInteger(marker) && marker >= 0) {
+    return { abs: marker, year: Math.floor(marker / 4), label: `${(marker % 4) * 3 + 1}月` };
+  }
+  const ds = String((state.appStatus && state.appStatus.archive_date) || '').replace(/-/g, '');
+  const m = ds.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (m) {
+    const y = Number(m[1]), mo = Number(m[2]);
+    const q = Math.floor((mo - 1) / 3);
+    return { abs: y * 4 + q, year: y, label: `${q * 3 + 1}月` };
+  }
+  const now = new Date();
+  const q = Math.floor(now.getMonth() / 3);
+  return { abs: now.getFullYear() * 4 + q, year: now.getFullYear(), label: `${q * 3 + 1}月` };
+}
+
 function isFutureGroup(g) {
   if (g && g.future !== undefined) return !!g.future;
   const qNum = parseInt(String(groupLabel(g)).replace('月', ''), 10);
   if (isNaN(qNum)) return false;
-  const now = new Date();
-  const curAbs = now.getFullYear() * 4 + Math.floor(now.getMonth() / 3);
-  const marker = Number(state.data.data_abs_quarter);
-  const baseline = Number.isInteger(marker) ? marker : curAbs;
+  const baseline = archiveQuarterInfo().abs;
   return groupYear(g) * 4 + Math.floor((qNum - 1) / 3) > baseline;
 }
 
@@ -4299,17 +4413,17 @@ function closeCollapsiblePanel(panel, immediate = false) {
 }
 
 function currentQuarterLabel() {
-  const m = new Date().getMonth();
-  return `${Math.floor(m / 3) * 3 + 1}月`;
+  return archiveQuarterInfo().label;
 }
 
 function defaultGroup(groups) {
-  const cy = state.currentYear;
+  const aq = archiveQuarterInfo();
+  const cy = aq.year;
   if (!groups.length) return null;
   if (state.yearMode) {
     return groups.find(g => g.year === cy) || groups.find(g => g.year <= cy) || groups[0];
   }
-  const qLabel = currentQuarterLabel();
+  const qLabel = aq.label;
   return groups.find(g => g.year === cy && g.label === qLabel) ||
     groups.find(g => g.year === cy) ||
     groups.find(g => g.year <= cy) ||
@@ -4419,19 +4533,22 @@ function searchRoleTagsHtml(sid) {
   const entries = activeSearchRoleEntries();
   if (!entries.length) return '';
   const key = String(sid);
-  const positions = [];
-  const chars = [];
+  const items = [];
   const seenPos = new Set();
   const seenChar = new Set();
+  // 按已添加筛选标签的先后顺序输出关联角色/职位，而不是把所有制作职位排在角色前面
   for (const entry of entries) {
     const roles = entry.roles && entry.roles[key];
     if (!roles) continue;
     if (entry.mode === 'staff') {
       for (const pos of (Array.isArray(roles.positions) ? roles.positions : [])) {
         const text = String(pos || '');
-        if (text && !seenPos.has(text)) { seenPos.add(text); positions.push(text); }
+        if (text && !seenPos.has(text)) {
+          seenPos.add(text);
+          items.push({ type: 'pos', text });
+        }
       }
-    } else {
+    } else if (entry.mode === 'cast') {
       for (const ch of (Array.isArray(roles.characters) ? roles.characters : [])) {
         const cid = Array.isArray(ch) ? ch[0] : (ch && ch.cid);
         const name = Array.isArray(ch) ? ch[1] : (ch && ch.name);
@@ -4439,19 +4556,21 @@ function searchRoleTagsHtml(sid) {
         const k = cid ? 'c:' + cid : 'n:' + String(name || '');
         if (!seenChar.has(k)) {
           seenChar.add(k);
-          chars.push({ cid: cid ? String(cid) : '', name: name || '未知角色' });
+          items.push({ type: 'char', cid: cid ? String(cid) : '', name: name || '未知角色' });
         }
       }
     }
   }
-  const items = [];
-  for (const pos of positions) items.push(`<span class="rank-role-tag">${esc(pos)}</span>`);
-  for (const ch of chars) {
-    if (ch.cid) items.push(`<button type="button" class="rank-role-tag rank-char-link" data-bgm-char="${esc(ch.cid)}" title="在 Bangumi 打开角色页面">${esc(ch.name)}</button>`);
-    else items.push(`<span class="rank-role-tag">${esc(ch.name)}</span>`);
-  }
-  const shown = items.slice(0, 4);
-  if (items.length > 4) shown.push(`<span class="rank-role-tag">+${items.length - 4}</span>`);
+  const rendered = items.map(it => {
+    if (it.type === 'char') {
+      return it.cid
+        ? `<button type="button" class="rank-role-tag rank-char-link" data-bgm-char="${esc(it.cid)}" title="在 Bangumi 打开角色页面">${esc(it.name)}</button>`
+        : `<span class="rank-role-tag">${esc(it.name)}</span>`;
+    }
+    return `<span class="rank-role-tag">${esc(it.text)}</span>`;
+  });
+  const shown = rendered.slice(0, 4);
+  if (rendered.length > 4) shown.push(`<span class="rank-role-tag">+${rendered.length - 4}</span>`);
   return shown.join('');
 }
 
@@ -4778,8 +4897,8 @@ function radarDotRadius(ratio) {
   return 3 + clamp(Number(ratio) || 0, 0, 1) * 3;
 }
 
-function buildRadar(meta) {
-  const axes = [
+function buildRadar(meta, customAxes) {
+  const axes = customAxes || [
     { key: 'pct_rank', label: '排名' },
     { key: 'pct_score', label: '评分' },
     { key: 'pct_std', label: '一致度' },
@@ -5012,8 +5131,11 @@ function buildTrendChart(points, key, label, color, dates) {
     const value = key === 'collect' ? fmtInt(Math.round(e.v)) : Number(e.v).toFixed(2);
     const baseR = idx === entries.length - 1 ? 2.6 : 2.2;
     const delay = (0.10 + (e.i / lastSlot) * 0.62).toFixed(3);
+    // 悬停区按横向中点切分为整条竖向区域，而非仅圆点附近的小圆
+    const leftX = idx === 0 ? 0 : (coords[idx - 1][0] + c[0]) / 2;
+    const rightX = idx === coords.length - 1 ? w : (c[0] + coords[idx + 1][0]) / 2;
     return `<g class="trend-point" data-date="${esc(e.d)}" data-value="${esc(value)}" style="--d:${delay}s">
-      <circle class="trend-hit" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="6.5"></circle>
+      <rect class="trend-hit" x="${leftX.toFixed(2)}" y="0" width="${Math.max(0.1, rightX - leftX).toFixed(2)}" height="${h}"></rect>
       <circle class="trend-dot" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="${baseR}" data-base-r="${baseR}" fill="${color}"></circle>
     </g>`;
   }).join('');
@@ -5073,22 +5195,12 @@ async function loadDetailFor(sid) {
   } finally {
     state.detailPending.delete(sid);
   }
-  if (state.selectedSid === sid) renderInspector();
+  if (state.inspectorKind === 'anime' && state.selectedSid === sid) renderInspector();
 }
 
 let inspectorCloseTimer = 0;
 let inspectorOpenTimer = 0;
-function selectSubject(sid) {
-  sid = String(sid || '').replace(/^manual_/, '');
-  if (!sid) return;
-  if (state.selectedSid === sid) {
-    closeInspector();
-    return;
-  }
-  state.selectedSid = sid;
-  state.detailTab = 'overview';
-  state.currentCareer = null;
-  state.careerLoading = false;
+function openInspectorShell() {
   const insp = $('#inspector');
   clearTimeout(inspectorCloseTimer);
   clearTimeout(inspectorOpenTimer);
@@ -5100,7 +5212,7 @@ function selectSubject(sid) {
   }
   insp.classList.add('insp-open');
   if (!wasOpen) {
-    inspectorOpenTimer = setTimeout(() => { if (state.selectedSid) scheduleSliderRefresh(); }, 400);
+    inspectorOpenTimer = setTimeout(() => { if (state.selectedSid || state.selectedPid) scheduleSliderRefresh(); }, 400);
   }
   if (typeof scheduleSliderRefresh === 'function') scheduleSliderRefresh();
   if (!insp.dataset.loaded) {
@@ -5108,16 +5220,44 @@ function selectSubject(sid) {
     try { api.preloadDetailData(); } catch (e) {}
     setTimeout(() => { try { api.preloadDetailCareers(); } catch (e) {} }, 600);
   }
+}
+function selectSubject(sid) {
+  sid = String(sid || '').replace(/^manual_/, '');
+  if (!sid) return;
+  if (state.inspectorKind === 'anime' && state.selectedSid === sid) {
+    closeInspector();
+    return;
+  }
+  state.inspectorKind = 'anime';
+  state.selectedPid = null;
+  state.personDetail = null;
+  state.personCollab = null;
+  state.personCollabLoading = false;
+  state.personCollabError = '';
+  state.inspectorHistory = [];
+  state.selectedSid = sid;
+  state.detailTab = 'overview';
+  state.currentCareer = null;
+  state.careerLoading = false;
+  openInspectorShell();
   renderInspector();
   if (!state.detailCache.has(sid)) loadDetailFor(sid);
   updateSelectedRowStyles();
 }
 
 function closeInspector() {
-  if (!state.selectedSid && $('#inspector').classList.contains('hidden')) return;
+  if (!state.selectedSid && !state.selectedPid && $('#inspector').classList.contains('hidden')) return;
   stopInspectorRadarAnim();
   lastOverviewAnimKey = '';
   state.selectedSid = null;
+  state.selectedPid = null;
+  state.inspectorKind = 'anime';
+  state.personDetail = null;
+  state.personCollab = null;
+  state.personCollabLoading = false;
+  state.personCollabError = '';
+  clearTimeout(personCollabPrefetchTimer);
+  state.inspectorHistory = [];
   state.currentCareer = null;
   const insp = $('#inspector');
   clearTimeout(inspectorCloseTimer);
@@ -5133,7 +5273,7 @@ function closeInspector() {
   if (insp.classList.contains('hidden')) return;
   insp.classList.add('is-closing');
   inspectorCloseTimer = setTimeout(() => {
-    if (state.selectedSid) return;
+    if (state.selectedSid || state.selectedPid) return;
     insp.classList.add('hidden');
     insp.classList.remove('is-closing');
   }, 300);
@@ -5147,6 +5287,10 @@ function updateSelectedRowStyles() {
 
 let insFxKey = '';
 function renderInspector() {
+  if (state.inspectorKind === 'person') {
+    renderPersonInspector();
+    return;
+  }
   const box = $('#inspector-content');
   const sid = state.selectedSid;
   stopInspectorRadarAnim();
@@ -5178,7 +5322,7 @@ function renderInspector() {
   const rankKey = animeGradeKey(meta);
   const heatKey = heatTierKey(meta);
   const sp = (v) => (v != null && v !== '' && isFinite(Number(v))) ? `<em class="stat-pct">前${Math.round(Number(v))}%</em>` : '';
-  const tabs = [['overview', '概览'], ['staff', '制作'], ['cast', '角色'], ['career', '履历']];
+  const tabs = [['overview', '概览'], ['staff', '制作'], ['cast', '角色']];
   let body = '';
   if (rec && rec.error) {
     body = `<div class="insp-empty">${esc(rec.error)}</div>`;
@@ -5195,13 +5339,45 @@ function renderInspector() {
       </div>`;
     const radar = buildRadar(meta);
     const activeTagSet = new Set(activeFilterTags().map(t => String(t || '').trim().toLowerCase()));
-    const tags = (anime.tags || brief.tags || []).slice(0, 30).map(t => {
-      const name = Array.isArray(t) ? t[0] : (t && t.name) || '';
-      const count = Array.isArray(t) ? t[1] : (t && t.count) || 0;
-      if (!name) return '';
-      const active = activeTagSet.has(String(name).trim().toLowerCase());
-      return `<button type="button" class="tag-chip${active ? ' active' : ''}" data-tag-filter="${esc(name)}" title="添加到筛选">${esc(name)}${count ? `<i>${fmtInt(count)}</i>` : ''}</button>`;
-    }).filter(Boolean).join('');
+    const seenTagKeys = new Set();
+    // 先按名称合并普通标签：同名标签只保留一个，并保留其标记人数供公共标签复用
+    const plainTagMap = new Map();
+    for (const t of (anime.tags || brief.tags || [])) {
+      const name = String(Array.isArray(t) ? t[0] : (t && t.name) || '').trim();
+      const count = Number(Array.isArray(t) ? t[1] : (t && t.count) || 0) || 0;
+      const key = name.toLowerCase();
+      if (!name) continue;
+      const prev = plainTagMap.get(key);
+      if (!prev) plainTagMap.set(key, { name, count });
+      else if (count > prev.count) prev.count = count;
+    }
+    const metaTagNames = [];
+    for (const name of (anime.meta_tags || brief.meta_tags || [])) {
+      const text = String(name || '').trim();
+      const key = text.toLowerCase();
+      if (!text || seenTagKeys.has(key)) continue;
+      seenTagKeys.add(key);
+      const matched = plainTagMap.get(key);
+      metaTagNames.push({ name: text, count: matched ? matched.count : 0 });
+    }
+    const metaTags = metaTagNames.slice(0, 12).map(({ name: text, count }) => {
+      const active = activeTagSet.has(text.toLowerCase());
+      const title = active ? 'Bangumi 公共标签 · 点击从筛选移除' : 'Bangumi 公共标签 · 添加到筛选';
+      return `<button type="button" class="tag-chip meta-tag${active ? ' active' : ''}" data-tag-filter="${esc(text)}" title="${title}">${esc(text)}${count ? `<i>${fmtInt(count)}</i>` : ''}</button>`;
+    }).join('');
+    const plainTagItems = [];
+    for (const [key, item] of plainTagMap.entries()) {
+      // 与公共标签同名的普通标签已合并进公共标签（人数也已带上），这里不再重复显示
+      if (seenTagKeys.has(key)) continue;
+      seenTagKeys.add(key);
+      plainTagItems.push(item);
+      if (plainTagItems.length >= 30) break;
+    }
+    const tags = plainTagItems.map(({ name, count }) => {
+      const active = activeTagSet.has(name.toLowerCase());
+      const title = active ? '点击从筛选移除' : '添加到筛选';
+      return `<button type="button" class="tag-chip${active ? ' active' : ''}" data-tag-filter="${esc(name)}" title="${title}">${esc(name)}${count ? `<i>${fmtInt(count)}</i>` : ''}</button>`;
+    }).join('');
     const rawSummary = anime.summary || '';
     const summaryMatch = rawSummary.match(/[\[【（(]\s*(?:简介)?原文\s*[\]】）)]/);
     let summaryMain = rawSummary;
@@ -5220,7 +5396,7 @@ function renderInspector() {
     body = `<div class="insp-section"><h3>数据概览</h3>${pStats}</div>
       ${radar ? `<div class="insp-section"><h3>六维面板</h3>${radar}</div>` : ''}
       <div class="insp-section"><h3>历史趋势</h3><div id="detail-trend" class="trend-grid${overviewEntering ? ' trend-anim' : ''}">${buildTrendLoading()}</div></div>
-      <div class="insp-section"><h3>标签</h3>${tags ? `<div class="tag-cloud">${tags}</div>` : '<div class="small-note">暂无标签</div>'}</div>
+      <div class="insp-section"><h3>标签</h3>${(metaTags || tags) ? `<div class="tag-cloud">${metaTags}${tags}</div>` : '<div class="small-note">暂无标签</div>'}</div>
       ${summaryHtml}`;
   } else if (state.detailTab === 'staff') {
     const staff = Array.isArray(anime.staff) ? anime.staff : [];
@@ -5235,7 +5411,7 @@ function renderInspector() {
       });
       const persons = detail.persons || {};
       body = Array.from(groups.entries()).map(([pos, pids]) => {
-        const links = pids.map(pid => `<button class="link-btn" data-pid="${esc(pid)}" data-pname="${esc(persons[pid] || '')}">${esc(persons[pid] || '未知')}</button>`).join('');
+        const links = pids.map(pid => `<button class="link-btn" data-pid="${esc(pid)}" data-pname="${esc(persons[pid] || '')}" data-mode="staff">${esc(persons[pid] || '未知')}</button>`).join('');
         return `<div class="staff-group"><div class="staff-pos">${esc(pos)}</div><div class="person-links">${links}</div></div>`;
       }).join('');
     }
@@ -5249,7 +5425,7 @@ function renderInspector() {
       body = chars.slice(0, 240).map(c => {
         const cid = c[0];
         const vas = Array.isArray(c[1]) ? c[1] : (c[1] ? [c[1]] : []);
-        const vaHtml = vas.map(pid => `<button class="link-btn" data-pid="${esc(pid)}" data-pname="${esc(persons[pid] || '')}">${esc(persons[pid] || '未知')}</button>`).join(' / ');
+        const vaHtml = vas.map(pid => `<button class="link-btn" data-pid="${esc(pid)}" data-pname="${esc(persons[pid] || '')}" data-mode="cast">${esc(persons[pid] || '未知')}</button>`).join(' / ');
         const charName = charNames[cid] || '未知角色';
         const charHtml = cid != null && cid !== ''
           ? `<button class="link-btn" data-bgm-char="${esc(cid)}" title="在 Bangumi 打开角色页面">${esc(charName)}</button>`
@@ -5375,70 +5551,351 @@ function renderInspector() {
   }
 }
 
-async function openCareer(pid, name, sourceMode) {
-  const originMode = (sourceMode === 'staff' || sourceMode === 'cast') ? sourceMode : '';
-  state.detailTab = 'career';
-  state.careerLoading = true;
-  state.currentCareer = null;
-  renderInspector();
-  try {
-    const key = String(pid);
-    if (!state.careerCache.has(key)) {
-      const resp = await api.getPersonCareers(key);
-      if (!resp || resp.error) throw new Error((resp && resp.error) || '未返回履历数据');
-      if (!Array.isArray(resp.staff) && !Array.isArray(resp.va)) throw new Error('履历数据格式异常');
-      state.careerCache.set(key, resp);
-    }
-    const data = state.careerCache.get(key) || {};
-    const careerStaff = Array.isArray(data.staff) ? data.staff : [];
-    const careerVa = Array.isArray(data.va) ? data.va : [];
-    const fallbackMode = careerStaff.length ? 'staff' : (careerVa.length ? 'cast' : 'staff');
-    state.currentCareer = {
-      pid: String(pid),
-      name: name || '人物履历',
-      staff: careerStaff,
-      va: careerVa,
-      characters: data.characters || {},
-      searchMode: originMode || fallbackMode,
-    };
-  } catch (e) {
-    state.currentCareer = {
-      pid: String(pid || ''),
-      name: name || '人物履历',
-      staff: [],
-      va: [],
-      characters: {},
-      searchMode: originMode || 'staff',
-      error: String(e && e.message ? e.message : e),
-    };
-    toast('读取履历失败：' + (e && e.message ? e.message : e), 'error');
-  } finally {
-    state.careerLoading = false;
-    renderInspector();
-  }
+// 六维面板按顶点顺序排布：从底部左侧“资历”开始，顺时针依次为 资历/活跃/作品数/佳作数/均分/分差
+// 顶点索引：0=上、1=右上、2=右下、3=下、4=左下、5=左上
+const PERSON_RADAR_AXES = [
+  { key: 'pct_works', label: '作品数' },   // 0 上
+  { key: 'pct_good', label: '佳作数' },    // 1 右上
+  { key: 'pct_avg', label: '均分' },       // 2 右下
+  { key: 'pct_dispute', label: '分差' },   // 3 下
+  { key: 'pct_debut', label: '资历' },     // 4 左下（起点）
+  { key: 'pct_active', label: '活跃' }     // 5 左上
+];
+// 由暖到冷的配色：金 -> 橙 -> 珊瑚 -> 粉 -> 紫 -> 靛 -> 蓝 -> 青 -> 灰蓝，优先复用现有主题色变量
+const PERSON_PIE_COLORS = ['var(--star)', '#ff9f5a', 'var(--danger)', 'var(--pink)', 'var(--violet)', '#6f7dff', 'var(--cyan)', '#45c7c7', 'var(--muted)'];
+let personPieUid = 0;
+
+function personPctMeta(p) {
+  const pct = (p && p.percentiles) || {};
+  return {
+    pct_debut: pct.debut,
+    pct_active: pct.activity,
+    pct_works: pct.works,
+    pct_good: pct.good,
+    pct_avg: pct.avg,
+    pct_dispute: pct.dispute
+  };
 }
 
-function searchCareerPersonName() {
-  const c = state.currentCareer;
-  const name = String(c && c.name || '').trim();
-  if (!name) return;
-  const mode = c.searchMode === 'cast' ? 'cast' : 'staff';
-  const pid = String(c.pid || '');
+function captureInspectorSnapshot() {
+  const body = $('#inspector .insp-body');
+  const scrollTop = body ? body.scrollTop : 0;
+  if (state.inspectorKind === 'person' && state.selectedPid) {
+    const p = state.personDetail || {};
+    return {
+      kind: 'person',
+      pid: String(state.selectedPid),
+      name: p.name || state.personName || '',
+      mode: state.personMode || '',
+      tab: state.personTab || 'overview',
+      relTab: state.personRelTab || 'all',
+      career: state.currentCareer,
+      careerLoading: !!state.careerLoading,
+      scrollTop
+    };
+  }
+  if (state.selectedSid) {
+    return {
+      kind: 'anime',
+      sid: String(state.selectedSid),
+      detailTab: state.detailTab === 'career' ? 'overview' : (state.detailTab || 'overview'),
+      scrollTop
+    };
+  }
+  return null;
+}
+
+function restoreInspectorScroll(top) {
+  const apply = () => {
+    const body = $('#inspector .insp-body');
+    if (body) body.scrollTop = Math.max(0, Number(top) || 0);
+  };
+  requestAnimationFrame(() => { apply(); requestAnimationFrame(apply); });
+}
+
+function openPersonDetail(pid, name, mode, opts) {
+  pid = String(pid || '').trim();
+  if (!pid) return;
+  opts = opts || {};
+  const m = (mode === 'staff' || mode === 'cast') ? mode : '';
+  const prev = captureInspectorSnapshot();
+  if (prev && !(prev.kind === 'person' && prev.pid === pid)) {
+    state.inspectorHistory.push(prev);
+  }
+  state.inspectorKind = 'person';
+  state.selectedPid = pid;
+  state.personName = String(name || state.personName || '').trim();
+  state.personMode = m;
+  state.personTab = opts.tab || 'overview';
+  state.personRelTab = 'all';
+  state.currentCareer = null;
+  state.careerLoading = false;
+  const key = `${pid}|${m}`;
+  const cached = state.personCache.get(key);
+  state.personDetail = cached || null;
+  state.personLoading = !cached;
+  state.personError = '';
+  state.personCollab = state.personCollabCache.get(pid) || null;
+  state.personCollabLoading = false;
+  state.personCollabError = '';
+  openInspectorShell();
+  renderInspector();
+  loadPersonDetail(pid, m);
+  if (state.personTab === 'career') loadPersonCareer(pid, state.personName, m);
+  if (state.personTab === 'staff_rel' || state.personTab === 'cast_rel') loadPersonCollaborators(pid);
+  updateSelectedRowStyles();
+  restoreInspectorScroll(0);
+}
+
+let personCollabPrefetchTimer = 0;
+let personHoverPrefetchTimer = 0;
+let personPrewarmStarted = false;
+
+function personRelTabActive(tab) {
+  return tab === 'staff_rel' || tab === 'cast_rel';
+}
+
+function schedulePersonPrewarm() {
+  if (personPrewarmStarted) return;
+  personPrewarmStarted = true;
+  const run = () => { try { if (typeof api.preloadPersonData === 'function') api.preloadPersonData(); } catch (e) {} };
+  if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 2500 });
+  else setTimeout(run, 1200);
+}
+
+function fetchPersonDetailShared(pid, m) {
+  const key = `${pid}|${m}`;
+  if (state.personCache.has(key)) return Promise.resolve(state.personCache.get(key));
+  if (state.personPending.has(key)) return state.personPending.get(key);
+  const task = (async () => {
+    if (typeof api.getPersonDetail !== 'function') throw new Error('unsupported');
+    const resp = await api.getPersonDetail(pid, m);
+    if (!resp || resp.error) throw new Error((resp && resp.error) || '未返回人物详情数据');
+    state.personCache.set(key, resp);
+    return resp;
+  })();
+  state.personPending.set(key, task);
+  task.then(() => state.personPending.delete(key), () => state.personPending.delete(key));
+  return task;
+}
+
+function prefetchPersonDetail(pid, mode) {
+  pid = String(pid || '').trim();
+  if (!pid) return;
+  const m = (mode === 'staff' || mode === 'cast') ? mode : '';
+  const key = `${pid}|${m}`;
+  if (state.personCache.has(key) || state.personPending.has(key)) return;
+  fetchPersonDetailShared(pid, m).catch(() => {});
+}
+
+function schedulePersonHoverPrefetch(pid, mode) {
+  clearTimeout(personHoverPrefetchTimer);
+  if (!pid) return;
+  personHoverPrefetchTimer = setTimeout(() => { prefetchPersonDetail(pid, mode); }, 120);
+}
+
+function loadPersonDetail(pid, mode) {
+  pid = String(pid || '').trim();
+  if (!pid) return;
+  const m = (mode === 'staff' || mode === 'cast') ? mode : '';
+  const key = `${pid}|${m}`;
+  if (state.personCache.has(key)) {
+    if (state.inspectorKind === 'person' && state.selectedPid === pid && state.personMode === m) {
+      state.personDetail = state.personCache.get(key);
+      state.personLoading = false;
+      state.personError = '';
+      renderPersonInspector();
+      schedulePersonCollabPrefetch(pid);
+    }
+    return;
+  }
+  state.personLoading = true;
+  state.personError = '';
+  state.personDetail = null;
+  if (state.inspectorKind === 'person' && state.selectedPid === pid && state.personMode === m) renderPersonInspector();
+  fetchPersonDetailShared(pid, m).then(resp => {
+    if (state.inspectorKind === 'person' && state.selectedPid === pid && state.personMode === m) {
+      state.personDetail = resp;
+      state.personLoading = false;
+      state.personError = '';
+      renderPersonInspector();
+      schedulePersonCollabPrefetch(pid);
+    }
+  }).catch(e => {
+    if (state.inspectorKind === 'person' && state.selectedPid === pid && state.personMode === m) {
+      state.personLoading = false;
+      state.personDetail = null;
+      state.personError = String(e && e.message ? e.message : e);
+      renderPersonInspector();
+    }
+  });
+}
+
+function fetchPersonCollaboratorsShared(pid) {
+  pid = String(pid || '');
+  if (state.personCollabCache.has(pid)) return Promise.resolve(state.personCollabCache.get(pid));
+  if (state.personCollabPending.has(pid)) return state.personCollabPending.get(pid);
+  const task = (async () => {
+    if (typeof api.getPersonCollaborators !== 'function') throw new Error('unsupported');
+    const resp = await api.getPersonCollaborators(pid);
+    if (!resp || resp.error) throw new Error((resp && resp.error) || '未返回共事人员数据');
+    state.personCollabCache.set(pid, resp);
+    return resp;
+  })();
+  state.personCollabPending.set(pid, task);
+  task.then(() => state.personCollabPending.delete(pid), () => state.personCollabPending.delete(pid));
+  return task;
+}
+
+function schedulePersonCollabPrefetch(pid) {
+  clearTimeout(personCollabPrefetchTimer);
+  if (!pid || state.personCollabCache.has(pid)) return;
+  personCollabPrefetchTimer = setTimeout(() => {
+    if (state.personCollabCache.has(pid)) return;
+    loadPersonCollaborators(pid, { background: true });
+  }, 220);
+}
+
+function loadPersonCollaborators(pid, opts) {
+  pid = String(pid || '').trim();
+  if (!pid) return;
+  opts = opts || {};
+  const background = !!opts.background;
+  const applyResp = (resp) => {
+    if (state.inspectorKind === 'person' && state.selectedPid === pid) {
+      state.personCollab = resp;
+      state.personCollabLoading = false;
+      state.personCollabError = '';
+      if (personRelTabActive(state.personTab)) renderPersonInspector();
+    }
+  };
+  if (state.personCollabCache.has(pid)) {
+    applyResp(state.personCollabCache.get(pid));
+    return;
+  }
+  if (!background && state.inspectorKind === 'person' && state.selectedPid === pid) {
+    state.personCollabLoading = true;
+    state.personCollabError = '';
+    state.personCollab = null;
+    if (personRelTabActive(state.personTab)) renderPersonInspector();
+  }
+  fetchPersonCollaboratorsShared(pid).then(resp => { applyResp(resp); }).catch(e => {
+    if (!background && state.inspectorKind === 'person' && state.selectedPid === pid) {
+      state.personCollabLoading = false;
+      state.personCollabError = String(e && e.message ? e.message : e);
+      if (personRelTabActive(state.personTab)) renderPersonInspector();
+    }
+  });
+}
+
+function loadPersonCareer(pid, name, mode) {
+  pid = String(pid || '');
+  if (!pid) return;
+  const applyFromCache = () => {
+    const data = state.careerCache.get(pid) || {};
+    const staffArr = Array.isArray(data.staff) ? data.staff : [];
+    const vaArr = Array.isArray(data.va) ? data.va : [];
+    state.currentCareer = {
+      pid,
+      name: name || '人物履历',
+      staff: staffArr,
+      va: vaArr,
+      characters: data.characters || {},
+      searchMode: (mode === 'cast' || mode === 'staff') ? mode : (staffArr.length ? 'staff' : 'cast')
+    };
+  };
+  if (state.careerCache.has(pid)) {
+    applyFromCache();
+    state.careerLoading = false;
+    if (state.inspectorKind === 'person' && state.selectedPid === pid) renderPersonInspector();
+    return;
+  }
+  state.careerLoading = true;
+  state.currentCareer = null;
+  if (state.inspectorKind === 'person' && state.selectedPid === pid) renderPersonInspector();
+  (async () => {
+    try {
+      const resp = await api.getPersonCareers(pid);
+      if (!resp || resp.error) throw new Error((resp && resp.error) || '未返回履历数据');
+      if (!Array.isArray(resp.staff) && !Array.isArray(resp.va)) throw new Error('履历数据格式异常');
+      state.careerCache.set(pid, resp);
+      if (state.inspectorKind === 'person' && state.selectedPid === pid) applyFromCache();
+    } catch (e) {
+      if (state.inspectorKind === 'person' && state.selectedPid === pid) {
+        state.currentCareer = {
+          pid, name: name || '人物履历', staff: [], va: [], characters: {},
+          searchMode: mode === 'cast' ? 'cast' : 'staff',
+          error: String(e && e.message ? e.message : e)
+        };
+      }
+    } finally {
+      state.careerLoading = false;
+      if (state.inspectorKind === 'person' && state.selectedPid === pid) renderPersonInspector();
+    }
+  })();
+}
+
+function popInspectorHistory() {
+  const snap = state.inspectorHistory.pop();
+  if (!snap) return;
+  if (snap.kind === 'anime') {
+    state.inspectorKind = 'anime';
+    state.selectedPid = null;
+    state.personDetail = null;
+    state.selectedSid = String(snap.sid);
+    state.detailTab = snap.detailTab || 'overview';
+    state.currentCareer = null;
+    state.careerLoading = false;
+    renderInspector();
+    if (!state.detailCache.has(state.selectedSid)) loadDetailFor(state.selectedSid);
+    updateSelectedRowStyles();
+    restoreInspectorScroll(snap.scrollTop);
+    return;
+  }
+  state.inspectorKind = 'person';
+  state.selectedPid = String(snap.pid);
+  state.personName = snap.name || '';
+  state.personMode = snap.mode || '';
+  state.personTab = snap.tab || 'overview';
+  state.personRelTab = snap.relTab || 'all';
+  state.currentCareer = snap.career || null;
+  state.careerLoading = !!snap.careerLoading;
+  const key = `${state.selectedPid}|${state.personMode}`;
+  const cached = state.personCache.get(key);
+  state.personDetail = cached || null;
+  state.personLoading = !cached;
+  state.personError = '';
+  state.personCollab = state.personCollabCache.get(state.selectedPid) || null;
+  state.personCollabLoading = false;
+  state.personCollabError = '';
+  renderInspector();
+  if (!cached) loadPersonDetail(state.selectedPid, state.personMode);
+  if (state.personTab === 'career' && !state.currentCareer) loadPersonCareer(state.selectedPid, state.personName, state.personMode);
+  if (personRelTabActive(state.personTab) && !state.personCollab) loadPersonCollaborators(state.selectedPid);
+  updateSelectedRowStyles();
+  restoreInspectorScroll(snap.scrollTop);
+}
+
+function searchPersonName(pid, name, mode) {
+  const nm = String(name || '').trim();
+  if (!nm) return;
+  const m = mode === 'cast' ? 'cast' : 'staff';
+  const id = String(pid || '');
   if (state.searchEditingId || String(state.globalQuery || '').trim()) {
     commitSearchInput({ render: false });
   }
   closeSearchFacetMenu();
-  state.searchMode = mode;
-  try { localStorage.setItem('al47_search_mode', mode); } catch (e) {}
+  state.searchMode = m;
+  try { localStorage.setItem('al47_search_mode', m); } catch (e) {}
   applySearchModeUI();
   clearTimeout(staffVaTimer);
   staffVaSeq++;
-  state.globalQuery = name;
-  state.staffVa = { ...blankStaffVa(), query: name, mode, pinnedPid: pid, loading: true };
+  state.globalQuery = nm;
+  state.staffVa = { ...blankStaffVa(), query: nm, mode: m, pinnedPid: id, loading: true };
   const gsi = $('#global-search-input');
-  if (gsi) gsi.value = name;
+  if (gsi) gsi.value = nm;
   syncEditingTagFromDraft();
-  scheduleStaffVaSearch(name, 0, pid ? { pid } : undefined);
+  scheduleStaffVaSearch(nm, 0, id ? { pid: id } : undefined);
   if (state.module === 'rank') renderRanking();
   else renderChips();
   if (gsi) {
@@ -5449,6 +5906,303 @@ function searchCareerPersonName() {
     } catch (e) {}
   }
   updateSearchDropdown();
+}
+
+function personPieItems(items, maxSlices) {
+  const arr = (Array.isArray(items) ? items : [])
+    .map(x => ({ label: String((x && x.label) || '').trim(), count: Number(x && x.count) || 0 }))
+    .filter(x => x.label && x.count > 0);
+  arr.sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label, 'zh'));
+  const max = Math.max(2, maxSlices || 7);
+  if (arr.length <= max) return arr;
+  const head = arr.slice(0, max - 1);
+  const rest = arr.slice(max - 1).reduce((sum, x) => sum + x.count, 0);
+  if (rest > 0) head.push({ label: '其他', count: rest });
+  return head;
+}
+
+function buildPersonPie(items, opts) {
+  opts = opts || {};
+  const slices = personPieItems(items, opts.max || 7);
+  const total = slices.reduce((sum, x) => sum + x.count, 0);
+  if (!total) return '<div class="small-note">暂无数据</div>';
+  // 外圆半径与六维面板外圆一致（71），圆环宽度为外圆半径的一半（35.5）
+  // 用扇形路径绘制圆环，避免 stroke-dasharray 在极小扇区/高 DPI 下出现错位或缝隙
+  const size = 160, cx = 80, cy = 80, outerR = 71, ringW = outerR / 2, innerR = outerR - ringW;
+  const pt = (rad, ang) => [cx + rad * Math.cos(ang), cy + rad * Math.sin(ang)];
+  let angle = -Math.PI / 2;
+  const slicesSvg = slices.map((s, i) => {
+    const frac = s.count / total;
+    const a0 = angle;
+    const a1 = a0 + frac * Math.PI * 2;
+    // 相邻扇区末端轻微重叠 0.0012 弧度，消除抗锯齿造成的细缝
+    const a1Draw = i < slices.length - 1 ? Math.min(a0 + Math.PI * 2, a1 + 0.0012) : a1;
+    angle = a1;
+    const color = PERSON_PIE_COLORS[i % PERSON_PIE_COLORS.length];
+    let d;
+    if (slices.length === 1) {
+      d = `M ${cx} ${cy - outerR} A ${outerR} ${outerR} 0 1 1 ${cx} ${cy + outerR} A ${outerR} ${outerR} 0 1 1 ${cx} ${cy - outerR} Z `
+        + `M ${cx} ${cy - innerR} A ${innerR} ${innerR} 0 1 0 ${cx} ${cy + innerR} A ${innerR} ${innerR} 0 1 0 ${cx} ${cy - innerR} Z`;
+    } else {
+      const large = (a1Draw - a0) > Math.PI ? 1 : 0;
+      const [ox0, oy0] = pt(outerR, a0);
+      const [ox1, oy1] = pt(outerR, a1Draw);
+      const [ix1, iy1] = pt(innerR, a1Draw);
+      const [ix0, iy0] = pt(innerR, a0);
+      d = `M ${ox0.toFixed(3)} ${oy0.toFixed(3)} A ${outerR} ${outerR} 0 ${large} 1 ${ox1.toFixed(3)} ${oy1.toFixed(3)} `
+        + `L ${ix1.toFixed(3)} ${iy1.toFixed(3)} A ${innerR} ${innerR} 0 ${large} 0 ${ix0.toFixed(3)} ${iy0.toFixed(3)} Z`;
+    }
+    return `<path class="person-pie-slice" d="${d}" fill="${color}" stroke="${color}" stroke-width="0.7" stroke-linejoin="round" fill-rule="evenodd"><title>${esc(s.label)}：${fmtInt(s.count)}</title></path>`;
+  }).join('');
+  // 图例分列饼图左右两侧：颜色顺序先排满右侧纵列，再排左侧纵列；右侧多分一个
+  // 每项第一行是 颜色标识+标签名（颜色标识最靠近饼图），第二行是对应数据；
+  // 左侧数据为 百分比 · 数量 并右对齐，右侧数据为 数量 · 百分比 并左对齐
+  const makeLegendRow = (s, i, side) => {
+    const color = PERSON_PIE_COLORS[i % PERSON_PIE_COLORS.length];
+    const pct = total ? s.count / total * 100 : 0;
+    const pctText = `${pct.toFixed(pct >= 10 ? 0 : 1)}%`;
+    const countText = fmtInt(s.count);
+    const dataText = side === 'left' ? `${pctText} · ${countText}` : `${countText} · ${pctText}`;
+    const dot = `<span class="person-pie-dot" style="background:${color}"></span>`;
+    const name = `<span class="person-pie-legend-name" title="${esc(s.label)}">${esc(s.label)}</span>`;
+    const line = `<span class="person-pie-legend-line">${side === 'left' ? `${name}${dot}` : `${dot}${name}`}</span>`;
+    return `<div class="person-pie-legend-row person-pie-legend-${side}">${line}<span class="person-pie-legend-val">${dataText}</span></div>`;
+  };
+  const rightCount = Math.ceil(slices.length / 2);
+  const leftCount = slices.length - rightCount;
+  const rightLegend = slices.slice(0, rightCount).map((s, i) => makeLegendRow(s, i, 'right')).join('');
+  const leftLegend = slices.slice(rightCount).map((s, i) => makeLegendRow(s, rightCount + i, 'left')).join('');
+  const midR = (outerR + innerR) / 2;
+  const maskId = `personPieMask${++personPieUid}`;
+  const revealC = (2 * Math.PI * midR).toFixed(2);
+  return `<div class="person-pie-card">${opts.title ? `<div class="person-pie-title">${esc(opts.title)}</div>` : ''}<div class="person-pie-body"><div class="person-pie-side person-pie-side-left">${leftLegend}</div><svg class="person-pie-svg" viewBox="0 0 ${size} ${size}" role="img" shape-rendering="geometricPrecision" aria-label="${esc(opts.title || '饼状图')}"><defs><mask id="${maskId}" maskUnits="userSpaceOnUse" x="0" y="0" width="${size}" height="${size}"><circle class="person-pie-reveal" cx="${cx}" cy="${cy}" r="${midR}" fill="none" stroke="#fff" stroke-width="${ringW}" style="--pie-c:${revealC}" transform="rotate(-90 ${cx} ${cy})"></circle></mask></defs><circle cx="${cx}" cy="${cy}" r="${midR}" fill="none" stroke="var(--border)" stroke-width="${ringW}" opacity=".28"></circle><g mask="url(#${maskId})">${slicesSvg}</g><text class="person-pie-center" x="${cx}" y="${cy + 4}" text-anchor="middle">${fmtInt(total)}${opts.centerLabel ? `<tspan class="person-pie-center-sub" dx="2">${esc(opts.centerLabel)}</tspan>` : ''}</text></svg><div class="person-pie-side person-pie-side-right">${rightLegend}</div></div></div>`;
+}
+
+function bindPersonYearHover(root) {
+  const box = root || $('#inspector-content');
+  if (!box) return;
+  const valEl = box.querySelector('.person-year-current');
+  if (!valEl) return;
+  const def = valEl.dataset.default || '0';
+  box.querySelectorAll('.person-year-point[data-count]').forEach(point => {
+    const dot = point.querySelector('.trend-dot');
+    const baseR = dot ? (dot.dataset.baseR || dot.getAttribute('r') || '2.2') : '2.2';
+    const activate = () => {
+      valEl.textContent = point.dataset.count || '0';
+      if (dot) dot.setAttribute('r', '3.2');
+      point.classList.add('active');
+    };
+    const reset = () => {
+      valEl.textContent = def;
+      if (dot) dot.setAttribute('r', baseR);
+      point.classList.remove('active');
+    };
+    point.addEventListener('mouseenter', activate);
+    point.addEventListener('mouseleave', reset);
+    point.addEventListener('click', activate);
+  });
+}
+
+function buildPersonYearChart(yearly, peak) {
+  const arr = (Array.isArray(yearly) ? yearly : []).filter(x => x && x.year != null);
+  if (!arr.length) return '<div class="small-note">暂无作品年份数据</div>';
+  const w = 340, h = 128, padL = 26, padR = 12, padT = 14, padB = 22;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  const maxCount = Math.max(1, ...arr.map(x => Number(x.count) || 0));
+  const xOf = i => arr.length === 1 ? padL + plotW / 2 : padL + plotW * (i / (arr.length - 1));
+  const yOf = v => padT + plotH * (1 - (Number(v) || 0) / maxCount);
+  const pts = arr.map((x, i) => [xOf(i), yOf(x.count)]);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+  const baseY = (padT + plotH).toFixed(1);
+  const area = arr.length > 1 ? `${line} L ${pts[pts.length - 1][0].toFixed(1)} ${baseY} L ${pts[0][0].toFixed(1)} ${baseY} Z` : '';
+  const grid = [0, 0.5, 1].map(k => {
+    const y = padT + plotH * (1 - k);
+    return `<line class="person-year-grid" x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}"></line><text class="person-year-label" x="${padL - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end">${Math.round(maxCount * k)}</text>`;
+  }).join('');
+  const dots = arr.map((x, i) => {
+    const baseR = i === arr.length - 1 ? 2.6 : 2.2;
+    const delay = (0.24 + (i / Math.max(1, arr.length - 1)) * 0.92).toFixed(2);
+    const leftX = i === 0 ? 0 : (pts[i - 1][0] + pts[i][0]) / 2;
+    const rightX = i === arr.length - 1 ? w : (pts[i][0] + pts[i + 1][0]) / 2;
+    return `<g class="trend-point person-year-point" style="--d:${delay}s" data-year="${x.year}" data-count="${Number(x.count) || 0}"><rect class="trend-hit" x="${leftX.toFixed(2)}" y="0" width="${Math.max(0.1, rightX - leftX).toFixed(2)}" height="${h}"></rect><circle class="trend-dot" cx="${pts[i][0].toFixed(1)}" cy="${pts[i][1].toFixed(1)}" r="${baseR}" data-base-r="${baseR}" fill="var(--cyan)"></circle></g>`;
+  }).join('');
+  const labels = `<text class="person-year-label" x="${padL}" y="${h - 5}" text-anchor="start">${arr[0].year}</text>${arr.length > 1 ? `<text class="person-year-label" x="${w - padR}" y="${h - 5}" text-anchor="end">${arr[arr.length - 1].year}</text>` : ''}`;
+  // 右上角默认显示归档日期所在年份的作品数量，悬停年份点时切换为该年数量
+  const aq = Number(state.data && state.data.data_abs_quarter);
+  const archiveYear = (isFinite(aq) && aq > 0) ? Math.floor(aq / 4) : new Date().getFullYear();
+  const curEntry = arr.find(x => Number(x.year) === archiveYear);
+  const currentCount = curEntry ? (Number(curEntry.count) || 0) : 0;
+  return `<div class="person-year-chart"><div class="person-chart-head"><span>作品数量</span><span class="person-year-current" data-default="${currentCount}" title="${archiveYear} 年作品数量">${currentCount}</span></div><svg class="person-year-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="作品数量折线图"><defs><linearGradient id="personYearGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--cyan)" stop-opacity=".28"></stop><stop offset="100%" stop-color="var(--cyan)" stop-opacity="0"></stop></linearGradient></defs>${grid}${area ? `<path class="person-year-area" d="${area}"></path>` : ''}<path class="person-year-line" pathLength="1" d="${line}"></path>${dots}${labels}</svg></div>`;
+}
+
+function buildPersonCareerHtml() {
+  const c = state.currentCareer;
+  if (!c) return '<div class="insp-empty">暂无履历数据</div>';
+  const workMap = new Map();
+  const getWork = (x) => {
+    const sid = String(x.sid || '');
+    if (!sid) return null;
+    let work = workMap.get(sid);
+    if (!work) {
+      work = { sid, title: x.title || '', date: x.date || '', positions: [], chars: [] };
+      workMap.set(sid, work);
+    } else {
+      if (!work.title && x.title) work.title = x.title;
+      if (!work.date && x.date) work.date = x.date;
+    }
+    return work;
+  };
+  for (const x of c.staff || []) {
+    const work = getWork(x);
+    if (!work) continue;
+    const pos = String(x.pos || '').trim();
+    if (pos && !work.positions.includes(pos)) work.positions.push(pos);
+  }
+  const charNames = c.characters || {};
+  for (const x of c.va || []) {
+    const work = getWork(x);
+    if (!work) continue;
+    const cid = String(x.cid || '');
+    if (!cid || work.chars.some(ch => ch.cid === cid)) continue;
+    const name = charNames[cid] || charNames[x.cid] || '未知角色';
+    work.chars.push({ cid, name });
+  }
+  const works = Array.from(workMap.values()).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const rows = works.map(work => {
+    const posHtml = [
+      ...work.positions.map(p => `<span class="career-pos">${esc(p)}</span>`),
+      ...work.chars.map(ch => `<button class="link-btn career-pos-link" data-bgm-char="${esc(ch.cid)}" title="在 Bangumi 打开角色页面">${esc(ch.name)}</button>`)
+    ].join('');
+    const posList = posHtml ? `<div class="career-pos-list">${posHtml}</div>` : '';
+    return `<div class="career-item"><span class="career-date">${esc((work.date || '').slice(0, 7))}</span><div class="career-main"><div class="career-title-wrap"><button class="link-btn career-title" data-bgm-sid="${esc(work.sid)}">${esc(work.title || '—')}</button></div>${posList}</div></div>`;
+  }).join('');
+  return `<div class="career-head"><span class="career-sub">参与作品 ${works.length} 部</span></div>${rows ? `<div class="career-list">${rows}</div>` : '<div class="insp-empty">暂无履历数据</div>'}`;
+}
+
+function buildPersonRelationsHtml(p, tab) {
+  const isStaff = tab === 'staff';
+  const countKey = isStaff ? 'staff' : 'cast';
+  const pid = String((p && p.pid) || state.selectedPid || '');
+  const cdata = state.personCollabCache.get(pid) || state.personCollab || {};
+  const total = Number(isStaff ? cdata.collaborators_staff_total : cdata.collaborators_cast_total) || 0;
+  const rawList = isStaff ? cdata.collaborators_staff : cdata.collaborators_cast;
+  const list = (Array.isArray(rawList) ? rawList : []).slice(0, 100);
+  const rows = list.map(x => {
+    const cnt = Number(x[countKey]) || 0;
+    const mode = isStaff ? 'staff' : 'cast';
+    return `<div class="career-item person-rel-item"><div class="career-main"><div class="career-title-wrap"><button type="button" class="link-btn career-title" data-person-open="${esc(x.pid)}" data-pname="${esc(x.name || '')}" data-mode="${mode}" title="查看人物详情">${esc(x.name || '未知')}</button></div><div class="career-pos-list"><span class="career-pos">共事 ${fmtInt(cnt)} 部</span></div></div></div>`;
+  }).join('');
+  const summary = `共事人员 ${fmtInt(total)} 人`;
+  return `<div class="career-head"><span class="career-sub">${summary}</span></div>${rows ? `<div class="career-list person-rel-career-list">${rows}</div>` : '<div class="insp-empty">暂无共事人员数据</div>'}`;
+}
+
+function buildPersonOverviewHtml(p) {
+  const m = p.metrics || {};
+  const pct = p.percentiles || {};
+  const sp = (v) => (v != null && v !== '' && isFinite(Number(v))) ? `<em class="stat-pct">前${Math.round(Number(v))}%</em>` : '';
+  const num = (v, digits) => (v != null && isFinite(Number(v))) ? Number(v).toFixed(digits) : '—';
+  const debutText = (p.debut_years != null) ? `${p.debut_years}年` : '—';
+  const statsHtml = `<div class="stat-grid">
+      <div class="stat-item"><span>出道时间</span><b>${debutText}${sp(pct.debut)}</b></div>
+      <div class="stat-item"><span>活跃度</span><b>${num(m.activity, 2)}${sp(pct.activity)}</b></div>
+      <div class="stat-item"><span>作品数量</span><b>${fmtInt(p.works_count || 0)}${sp(pct.works)}</b></div>
+      <div class="stat-item"><span>佳作数量</span><b>${fmtInt(m.good != null ? m.good : (p.good_count || 0))}${sp(pct.good)}</b></div>
+      <div class="stat-item"><span>平均分数</span><b>${num(m.avg, 2)}${sp(pct.avg)}</b></div>
+      <div class="stat-item"><span>作品分差</span><b>${num(m.dispute, 2)}${sp(pct.dispute)}</b></div>
+    </div>`;
+  const radar = buildRadar(personPctMeta(p), PERSON_RADAR_AXES);
+  const tagPie = (p.tags && p.tags.length) ? buildPersonPie(p.tags, { max: 7, centerLabel: '部', title: '类型题材' }) : '<div class="small-note">暂无类型题材数据</div>';
+  // 第二个饼图：把制作职位与声优角色类型合并到同一张图统计
+  const mergedJobsMap = new Map();
+  for (const src of [p.positions, p.roles]) {
+    for (const item of (Array.isArray(src) ? src : [])) {
+      const label = String((item && item.label) || '').trim();
+      const count = Number(item && item.count) || 0;
+      if (!label || count <= 0) continue;
+      mergedJobsMap.set(label, (mergedJobsMap.get(label) || 0) + count);
+    }
+  }
+  const mergedJobs = Array.from(mergedJobsMap.entries()).map(([label, count]) => ({ label, count }));
+  const jobPie = mergedJobs.length ? buildPersonPie(mergedJobs, { max: 7, centerLabel: '次', title: '职位 / 角色类型' }) : '<div class="small-note">暂无职位/角色数据</div>';
+  return `<div class="insp-section"><h3>数据概览</h3>${statsHtml}</div>
+    ${radar ? `<div class="insp-section"><h3>六维面板</h3>${radar}</div>` : ''}
+    <div class="insp-section"><h3>活跃趋势</h3>${buildPersonYearChart(p.yearly, p.peak)}</div>
+    <div class="insp-section"><h3>统计</h3><div class="person-pie-grid">${tagPie}${jobPie}</div></div>`;
+}
+
+function renderPersonInspector() {
+  const box = $('#inspector-content');
+  if (!box) return;
+  const pid = state.selectedPid;
+  stopInspectorRadarAnim();
+  if (!pid) {
+    box.innerHTML = '';
+    insFxKey = '';
+    lastOverviewAnimKey = '';
+    return;
+  }
+  const p = state.personDetail || {};
+  const name = p.name || state.personName || '人物详情';
+  const kindLabel = (p.pid && (p.kind === 'both' || (p.is_staff && p.is_va)))
+    ? ((Number(p.staff_works) || 0) >= (Number(p.va_works) || 0) ? '制作人员' : '角色声优')
+    : (p.kind === 'cast' ? '角色声优' : (p.kind === 'staff' ? '制作人员' : (state.personMode === 'cast' ? '角色声优' : (state.personMode === 'staff' ? '制作人员' : '人物详情'))));
+  const tabs = [['overview', '概览'], ['career', '履历'], ['staff_rel', '共事制作'], ['cast_rel', '共事声优']];
+  let body = '';
+  if (state.personLoading && !state.personDetail) {
+    body = '<div class="loading-line">正在读取人物详情…</div>';
+  } else if (state.personError) {
+    body = `<div class="insp-empty">${esc(state.personError)}</div>`;
+  } else if (p && p.error) {
+    body = `<div class="insp-empty">${esc(p.error)}</div>`;
+  } else if (state.personTab === 'career') {
+    if (state.careerLoading) body = '<div class="insp-empty">正在读取履历…</div>';
+    else if (state.currentCareer && state.currentCareer.error) body = `<div class="insp-empty">读取履历失败：${esc(state.currentCareer.error)}</div>`;
+    else if (state.currentCareer) body = buildPersonCareerHtml();
+    else body = '<div class="insp-empty">暂无履历数据</div>';
+  } else if (personRelTabActive(state.personTab)) {
+    const pid = String(state.selectedPid || '');
+    const cdata = state.personCollabCache.get(pid) || state.personCollab;
+    if (state.personCollabLoading && !cdata) body = '<div class="insp-empty">正在读取共事数据…</div>';
+    else if (state.personCollabError && !cdata) body = `<div class="insp-empty">读取共事数据失败：${esc(state.personCollabError)}</div>`;
+    else if (p && p.pid && cdata) body = buildPersonRelationsHtml(p, state.personTab === 'staff_rel' ? 'staff' : 'cast');
+    else body = '<div class="insp-empty">暂无共事数据</div>';
+  } else {
+    body = (p && p.pid) ? buildPersonOverviewHtml(p) : '<div class="insp-empty">暂无人物详情数据</div>';
+  }
+  const worksText = p.works_count != null ? fmtInt(p.works_count) : '—';
+  const debutText = p.debut_label || '—';
+  const canGoBack = state.inspectorHistory.length > 0;
+  const topNavBtn = canGoBack
+    ? `<button class="insp-close insp-back" data-inspector-back="1" title="返回上一页" aria-label="返回上一页"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg></button>`
+    : `<button class="insp-close" data-close-inspector="1" title="关闭详情" aria-label="关闭详情"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6L18 18M18 6L6 18"></path></svg></button>`;
+  box.innerHTML = `<div class="insp-head person-insp-head">
+      <div class="insp-title-row">
+        <div class="insp-title">${esc(name)}</div>
+        ${topNavBtn}
+      </div>
+      <div class="insp-meta-line">
+        <span>类型 <b>${esc(kindLabel)}</b></span>
+        <span>作品 <b>${worksText}</b></span>
+        <span>出道 <b>${esc(debutText)}</b></span>
+      </div>
+      <div class="insp-actions">
+        <button class="btn small" data-person-search="1" title="在顶栏中搜索这个名字">搜索</button>
+        <button class="btn small" data-action="person-bgm">Bangumi</button>
+      </div>
+    </div>
+    <div class="insp-tabs">${tabs.map(([k, label]) => `<button class="insp-tab ${state.personTab === k ? 'active' : ''}" data-person-tab="${k}">${label}</button>`).join('')}</div>
+    <div class="insp-body">${body}</div>`;
+  if (state.personTab === 'overview') bindPersonYearHover(box);
+  insFxKey = `person|${pid}|${state.personTab}`;
+  if (motionOK && state.personTab === 'overview' && p && p.pid) {
+    const animKey = `person|${pid}|overview`;
+    if (animKey !== lastOverviewAnimKey) {
+      lastOverviewAnimKey = animKey;
+      animateInspectorRadar();
+    }
+  } else if (state.personTab !== 'overview') {
+    lastOverviewAnimKey = '';
+  }
 }
 
 function catalogStats() {
@@ -5936,7 +6690,7 @@ async function toggleWatched(sid) {
   else moduleDirty.schedule = true;
   if (state.module === 'plan') renderPlan();
   renderStats();
-  if (state.selectedSid === sid) renderInspector();
+  if (state.inspectorKind === 'anime' && state.selectedSid === sid) renderInspector();
 }
 
 let pageSwitchSeq = 0;
@@ -6074,9 +6828,14 @@ function applySearchModeUI() {
   if (gsi) gsi.placeholder = m.placeholder;
 }
 
+let searchAutoModeTimer = 0;
+let searchAutoModeSeq = 0;
+
 function setSearchMode(next) {
   const m = getSearchModeMeta(next);
   if (state.searchMode === m.id) return;
+  clearTimeout(searchAutoModeTimer);
+  searchAutoModeSeq++;
   state.searchMode = m.id;
   try { localStorage.setItem('al47_search_mode', m.id); } catch (e) {}
   applySearchModeUI();
@@ -6323,6 +7082,95 @@ function scheduleStaffVaSearch(raw, delay, opts) {
     // was in flight, the dropdown was dismissed and must not pop back open.
     refreshSearchDropdownIfOpen();
   }, wait);
+}
+
+function titleSearchMatchCount(raw) {
+  const q = String(raw || '').trim().toLowerCase();
+  if (!q) return 0;
+  let count = 0;
+  for (const item of state.metaBySid.values()) {
+    if (String(item.title || '').toLowerCase().includes(q)) count++;
+  }
+  return count;
+}
+
+async function fetchStaffVaRawForAuto(raw, mode) {
+  const q = String(raw || '').trim();
+  if (!q || (mode !== 'staff' && mode !== 'cast')) return null;
+  const cacheKey = `${mode}|${q.toLowerCase()}||`;
+  if (staffVaCache.has(cacheKey)) return staffVaCache.get(cacheKey);
+  if (typeof api.searchStaffVa !== 'function') return null;
+  try {
+    const res = await api.searchStaffVa(q, mode, 10);
+    if (!res || res.success === false) return null;
+    staffVaCache.set(cacheKey, res);
+    if (staffVaCache.size > 100) staffVaCache.delete(staffVaCache.keys().next().value);
+    return res;
+  } catch (e) {
+    return null;
+  }
+}
+
+function scheduleAutoSearchMode(raw) {
+  clearTimeout(searchAutoModeTimer);
+  const query = String(raw || '').trim();
+  const seq = ++searchAutoModeSeq;
+  if (!query) return;
+  searchAutoModeTimer = setTimeout(() => { maybeAutoSwitchSearchMode(query, seq); }, 220);
+}
+
+async function maybeAutoSwitchSearchMode(query, seq) {
+  const q = String(query || '').trim();
+  if (!q) return;
+  const cur = state.searchMode;
+  const counts = { title: 0, staff: 0, cast: 0 };
+  const works = { title: 0, staff: 0, cast: 0 };
+  const applyStaffRes = (mode, res) => {
+    if (!res) return;
+    const mc = Number(res.match_count);
+    const wc = Number(res.work_count);
+    counts[mode] = Number.isFinite(mc) && res.match_count != null ? mc : (Array.isArray(res.persons) ? res.persons.length : 0);
+    works[mode] = Number.isFinite(wc) && res.work_count != null ? wc : (Array.isArray(res.subject_ids) ? res.subject_ids.length : 0);
+  };
+  const isStale = () => seq !== searchAutoModeSeq || String(state.globalQuery || '').trim() !== q;
+
+  if (cur === 'title') {
+    counts.title = works.title = titleSearchMatchCount(q);
+    if (counts.title > 0) return;
+  } else {
+    const res = await fetchStaffVaRawForAuto(q, cur);
+    if (isStale()) return;
+    applyStaffRes(cur, res);
+    if ((counts[cur] || 0) > 0) return;
+  }
+
+  const others = ['title', 'staff', 'cast'].filter(m => m !== cur);
+  await Promise.all(others.map(async (mode) => {
+    if (mode === 'title') {
+      counts.title = works.title = titleSearchMatchCount(q);
+    } else {
+      const res = await fetchStaffVaRawForAuto(q, mode);
+      applyStaffRes(mode, res);
+    }
+  }));
+  if (isStale()) return;
+  if ((counts[cur] || 0) > 0) return;
+
+  let best = '';
+  let bestCount = 0;
+  let bestWorks = 0;
+  for (const mode of ['title', 'staff', 'cast']) {
+    if (mode === cur) continue;
+    const c = counts[mode] || 0;
+    const w = works[mode] || 0;
+    if (c <= 0) continue;
+    if (c > bestCount || (c === bestCount && w > bestWorks)) {
+      best = mode;
+      bestCount = c;
+      bestWorks = w;
+    }
+  }
+  if (best && best !== cur) setSearchMode(best);
 }
 
 function tagNeedsStaffResult(tag) {
@@ -6691,11 +7539,21 @@ function applyGlobalSearchFilter() {
   const q = String(state.globalQuery || '').trim();
   const editingTag = currentEditingSearchTag();
   if (!q && !editingTag) return;
-  commitSearchInput({ render: false });
+  const resultTag = commitSearchInput({ render: false });
   if (state.module !== 'rank') switchModule('rank', { instant: true });
   renderRanking();
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
+  if (resultTag && (resultTag.mode === 'staff' || resultTag.mode === 'cast')) {
+    const pname = activeSearchTagText(resultTag);
+    let pid = String(resultTag.pinnedPid || '');
+    if (!pid) {
+      const persons = resultTag.result && Array.isArray(resultTag.result.persons) ? resultTag.result.persons : [];
+      const exact = persons.find(p => String(p.name || '').trim() === pname) || (persons.length === 1 ? persons[0] : null);
+      if (exact) pid = String(exact.pid || '');
+    }
+    if (pid) openPersonDetail(pid, pname, resultTag.mode, { fromSearch: true });
+  }
   const gsi = $('#global-search-input');
   if (gsi) { try { gsi.focus(); } catch (e) {} }
 }
@@ -6749,6 +7607,7 @@ function applyPersonSearch(person) {
   renderRanking();
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
+  openPersonDetail(pid, name, mode, { fromSearch: true });
   if (gsi) { try { gsi.focus(); } catch (e) {} }
 }
 
@@ -6901,6 +7760,7 @@ function applyPersonFacetSearch(person, facet) {
   renderRanking();
   const dd = $('#search-dropdown');
   if (dd) dd.classList.add('hidden');
+  openPersonDetail(pid, name, mode, { fromSearch: true });
   if (gsi) { try { gsi.focus(); } catch (e) {} }
   return tag;
 }
@@ -6931,6 +7791,13 @@ async function pollUpdateLoop() {
       setTask('update', { running: false, pct: 100, text: '更新完成', error: '' });
       state.detailCache.clear();
       state.careerCache.clear();
+      state.personCache.clear();
+      state.personPending.clear();
+      state.personCollabCache.clear();
+      state.personCollabPending.clear();
+      state.personDetail = null;
+      state.personCollab = null;
+      personPrewarmStarted = false;
       state.historyCache.clear();
       state.historyDates = null;
       await loadAllData();
@@ -7760,7 +8627,7 @@ function bindEvents() {
       if (state.expandedYear != null && (!state.expandedQuarter || state.expandedQuarter.year !== state.expandedYear)) {
         state.expandedQuarter = {
           year: state.expandedYear,
-          label: state.expandedYear === state.currentYear ? currentQuarterLabel() : null
+          label: state.expandedYear === archiveQuarterInfo().year ? currentQuarterLabel() : null
         };
       }
       state.expandedInit.quarter = true;
@@ -8031,12 +8898,19 @@ function bindEvents() {
     } else {
       if (state.module === 'rank') {
         if (val.trim()) { state.groupExpandAll = true; state.groupExpandHidden.clear(); }
-        else if (prevQuery) { state.groupExpandAll = null; state.groupExpandHidden.clear(); }
+        else if (prevQuery) {
+          // 已有生效的搜索标签时，清空未提交的草稿不应关闭其他分组；
+          // 只有没有任何生效搜索条件时才回到默认的单组展开状态。
+          if (state.searchTags.length) { state.groupExpandAll = true; }
+          else { state.groupExpandAll = null; }
+          state.groupExpandHidden.clear();
+        }
         renderRanking();
       }
       scheduleStaffVaSearch(val);
       updateSearchDropdown();
     }
+    scheduleAutoSearchMode(val);
   });
   gsi.addEventListener('focus', () => {
     const q = String(state.globalQuery || '').trim();
@@ -8075,12 +8949,23 @@ function bindEvents() {
   });
   // Hovering the right triangle of a person hit opens its facet submenu.
   dropdown.addEventListener('mouseover', (e) => {
+    const personHit = e.target.closest('[data-search-pid]');
+    if (personHit) {
+      const person = (state.staffVa.persons || []).find(p => String(p.pid) === String(personHit.dataset.searchPid));
+      if (person) schedulePersonHoverPrefetch(String(person.pid || ''), state.searchMode === 'cast' ? 'cast' : 'staff');
+    }
     const facetBtn = e.target.closest('[data-search-facet-btn]');
     if (!facetBtn || !dropdown.contains(facetBtn)) return;
     cancelSearchFacetClose();
     openSearchFacetMenu(facetBtn, facetBtn.dataset.searchFacetBtn, { pinned: false });
   });
   dropdown.addEventListener('mouseout', (e) => {
+    const personHit = e.target.closest('[data-search-pid]');
+    if (personHit) {
+      const to = e.relatedTarget;
+      if (to && personHit.contains(to)) return;
+      clearTimeout(personHoverPrefetchTimer);
+    }
     const facetBtn = e.target.closest('[data-search-facet-btn]');
     if (!facetBtn) return;
     const to = e.relatedTarget;
@@ -8232,29 +9117,103 @@ function bindEvents() {
   inspector.addEventListener('click', (e) => {
     if (e.target.closest('[data-close-inspector]')) { closeInspector(); return; }
     const tagBtn = e.target.closest('[data-tag-filter]');
-    if (tagBtn) { addTagFilter(tagBtn.dataset.tagFilter); return; }
+    if (tagBtn) {
+      const name = String(tagBtn.dataset.tagFilter || '').trim();
+      if (!name) return;
+      const low = name.toLowerCase();
+      const existing = activeFilterTags().find(t => String(t || '').trim().toLowerCase() === low);
+      if (existing) {
+        clearFilter('tag', existing);
+        toast(`已移除标签筛选：${existing}`, 'info');
+      } else {
+        addTagFilter(name);
+      }
+      return;
+    }
+    const inspectorBack = e.target.closest('[data-inspector-back]');
+    if (inspectorBack) { popInspectorHistory(); return; }
+    const personTab = e.target.closest('[data-person-tab]');
+    if (personTab) {
+      const nextTab = personTab.dataset.personTab || 'overview';
+      state.personTab = nextTab;
+      if (nextTab === 'career' && state.selectedPid) {
+        const p = state.personDetail || {};
+        loadPersonCareer(state.selectedPid, p.name || state.personName, state.personMode);
+      } else if (personRelTabActive(nextTab) && state.selectedPid) {
+        state.personCollab = state.personCollabCache.get(String(state.selectedPid)) || null;
+        state.personCollabLoading = false;
+        state.personCollabError = '';
+        loadPersonCollaborators(state.selectedPid);
+      } else {
+        renderPersonInspector();
+      }
+      return;
+    }
+    const personOpen = e.target.closest('[data-person-open]');
+    if (personOpen) {
+      openPersonDetail(personOpen.dataset.personOpen, personOpen.dataset.pname || '', personOpen.dataset.mode || '');
+      const inspBody = $('#inspector .insp-body');
+      if (inspBody) inspBody.scrollTop = 0;
+      return;
+    }
+    const personSearchBtn = e.target.closest('[data-person-search]');
+    if (personSearchBtn) {
+      const p = state.personDetail || {};
+      searchPersonName(state.selectedPid, p.name || state.personName, state.personMode || p.benchmark_group || 'staff');
+      return;
+    }
     const tab = e.target.closest('[data-tab]');
     if (tab) { state.detailTab = tab.dataset.tab; renderInspector(); return; }
     const action = e.target.closest('[data-action]');
     if (action) {
+      const act = action.dataset.action;
+      if (act === 'person-bgm') {
+        if (state.selectedPid) openPerson(state.selectedPid);
+        return;
+      }
       const sid = state.selectedSid;
       if (!sid) return;
-      const act = action.dataset.action;
       if (act === 'watch') toggleWatched(sid);
       else if (act === 'bgm') openBgm(sid);
       else if (act === 'bili') openBili(titleOf(sid));
       return;
     }
     const careerSearch = e.target.closest('[data-search-career]');
-    if (careerSearch) { e.stopPropagation(); searchCareerPersonName(); return; }
+    if (careerSearch) {
+      e.stopPropagation();
+      const c = state.currentCareer;
+      if (c) searchPersonName(c.pid, c.name, c.searchMode);
+      return;
+    }
     const careerPerson = e.target.closest('[data-open-bgm-person]');
     if (careerPerson) { e.stopPropagation(); openPerson(careerPerson.dataset.openBgmPerson); return; }
     const person = e.target.closest('[data-pid]');
-    if (person) { openCareer(person.dataset.pid, person.dataset.pname || '', state.detailTab); return; }
+    if (person) {
+      const mode = person.dataset.mode || (person.closest('.cast-row') ? 'cast' : (person.closest('.staff-group') ? 'staff' : ''));
+      openPersonDetail(person.dataset.pid, person.dataset.pname || '', mode);
+      const inspBody = $('#inspector .insp-body');
+      if (inspBody) inspBody.scrollTop = 0;
+      return;
+    }
     const charLink = e.target.closest('[data-bgm-char]');
     if (charLink) { openCharacter(charLink.dataset.bgmChar); return; }
     const career = e.target.closest('[data-bgm-sid]');
     if (career) openBgm(career.dataset.bgmSid);
+  });
+  // 悬停人物链接时低优先级预取人物概览，点击时可立即命中缓存
+  inspector.addEventListener('mouseover', (e) => {
+    const person = e.target.closest('[data-pid], [data-person-open]');
+    if (!person || !inspector.contains(person)) return;
+    const pid = String(person.dataset.pid || person.dataset.personOpen || '');
+    const mode = person.dataset.mode || (person.closest('.cast-row') ? 'cast' : (person.closest('.staff-group') ? 'staff' : ''));
+    if (pid) schedulePersonHoverPrefetch(pid, mode);
+  });
+  inspector.addEventListener('mouseout', (e) => {
+    const person = e.target.closest('[data-pid], [data-person-open]');
+    if (!person) return;
+    const to = e.relatedTarget;
+    if (to && person.contains(to)) return;
+    clearTimeout(personHoverPrefetchTimer);
   });
 
   window.addEventListener('resize', () => {
@@ -8359,6 +9318,7 @@ async function init() {
   await revealBoot();
   setTimeout(autoBroadcastCheck, 900);
   setTimeout(() => { try { api.preloadStaffVaIndex(); } catch (e) {} }, 900);
+  schedulePersonPrewarm();
 }
 
 init();

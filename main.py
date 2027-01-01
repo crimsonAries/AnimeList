@@ -17,7 +17,7 @@ import base64
 import zlib
 import ctypes
 from ctypes import wintypes
-from collections import defaultdict
+from collections import defaultdict, Counter
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -53,10 +53,19 @@ DETAIL_EXTRA_FILE = os.path.join(DATA_ROOT, "detail_extra.json")
 USER_FILE = os.path.join(DATA_ROOT, "user_data.json")
 STATE_FILE = os.path.join(DATA_ROOT, "app_state.json")
 HISTORY_FILE = os.path.join(DATA_ROOT, "history_date.json")
+PERSON_BENCH_FILE = os.path.join(DATA_ROOT, "person_bench.json")
+PERSON_BENCH_VERSION = 1
 HISTORY_KEEP = 13
+# 历史/收录规则版本：过往季度评分人数>=100、当前季度>=10、未来季度无要求；
+# 季度归属一律以归档日期所在季度为准，而不是运行当天。
+HISTORY_RULE_VERSION = 2
+DATA_RULE_VERSION = 2
+DETAIL_SCHEMA_VERSION = 4  # v2: meta_tags; v3/v4: 详情数据保存 is_long_running（超长连载标记及判定规则）
+PAST_MIN_SCORE_COUNT = 100
+CURRENT_MIN_SCORE_COUNT = 10
 BGM_AUTH_FILE = os.path.join(DATA_ROOT, "bgm_auth.json")
 BGM_API_BASE = "https://api.bgm.tv"
-BGM_USER_AGENT = "crimsonAries/AnimeList/4.7 (https://github.com/crimsonAries/AnimeList)"
+BGM_USER_AGENT = "crimsonAries/AnimeList/4.8 (https://github.com/crimsonAries/AnimeList)"
 
 
 class _MONITORINFO(ctypes.Structure):
@@ -510,6 +519,24 @@ TAG_KEYWORDS = {
     'is_r18': ("里番",),
 }
 
+def normalize_meta_tags(tags):
+    """Bangumi 公共标签（meta_tags）统一为去重后的字符串列表，保留原顺序。"""
+    out = []
+    if not tags:
+        return out
+    if isinstance(tags, str):
+        tags = [tags]
+    for t in tags:
+        if isinstance(t, dict):
+            name = t.get('name') or ''
+        else:
+            name = t or ''
+        name = str(name).strip()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
 def calc_anime_flags(tags):
     names = [t[0] for t in tags]
     return {
@@ -895,10 +922,16 @@ def load_history_data():
 def save_history_data(data):
     atomic_save(HISTORY_FILE, data)
 
-def history_snapshot_from_local(data):
+def history_snapshot_from_local(data, archive_abs=None):
+    """由当前本地榜单生成本周历史快照；收录与评分有效性按归档日期所在季度判断。"""
+    if archive_abs is None:
+        archive_abs = quarter_abs_from_datetime(datetime.now())
     result = {}
     for key in ("rank", "rating", "collect"):
         for group in data.get(key, []) or []:
+            group_abs = quarter_abs_from_group(group[0]) if group else None
+            item_abs = group_abs if group_abs is not None else -1
+            min_count = collect_min_score_count(item_abs, archive_abs)
             for item in group[1] or []:
                 sid = str(item.get("subject_id"))
                 if sid in result:
@@ -907,8 +940,10 @@ def history_snapshot_from_local(data):
                 if score is None:
                     score = item.get("score_num") or 0
                 score_count = int(item.get("score_cnt") or 0)
-                # 评分人数不足 100 视为无效评分，仅保留收藏人数用于历史人数曲线
-                if score_count < 100:
+                # 过往>=100 / 当前>=10 才收录；未来季度无要求。未达门槛的作品不写入该周快照。
+                if min_count > 0 and score_count < min_count:
+                    continue
+                if not history_score_valid(item_abs, archive_abs, score_count):
                     score = None
                 favorite = item.get("pop_count")
                 if favorite is None:
@@ -927,6 +962,116 @@ def history_snapshot_from_local(data):
 def history_date_from_name(name):
     m = re.search(r"(\d{4}-\d{2}-\d{2})", str(name))
     return m.group(1) if m else None
+
+
+def archive_datetime_from_name(name):
+    """归档日期（来自 dump-YYYY-MM-DD... 文件名），解析失败才回退到当天。"""
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", str(name or ""))
+    if m:
+        try:
+            return datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            pass
+    return datetime.now()
+
+
+def quarter_abs_from_datetime(dt):
+    return dt.year * 4 + (dt.month - 1) // 3
+
+
+def quarter_abs_from_group(group_key):
+    """榜单分组键 [year, 'N月'] 或 [start_year, 'YYYY-YYYY'] 的绝对季度。"""
+    try:
+        gq_num = int(str(group_key[1]).replace('月', ''))
+    except (ValueError, TypeError, IndexError):
+        return None
+    return int(group_key[0]) * 4 + (gq_num - 1) // 3
+
+
+def subject_quarter_info(date_str):
+    """作品播出日期 -> (年, 季度起始月, 绝对季度)，含季度末十天顺延规则。"""
+    if not date_str:
+        return None
+    try:
+        parts = str(date_str).split('-')
+        year = int(parts[0])
+        month = 1
+        day = 1
+        if len(parts) >= 2:
+            try:
+                month = int(parts[1])
+                if month == 0:
+                    month = 1
+            except Exception:
+                pass
+        if len(parts) >= 3:
+            try:
+                day = int(parts[2])
+            except Exception:
+                pass
+        q = ((month - 1) // 3) * 3 + 1
+        if month in (3, 6, 9, 12):
+            month_end_day = (31, 30, 30, 31)[month // 3 - 1]
+            if day >= month_end_day - 9:
+                q += 3
+                if q > 10:
+                    q = 1
+                    year += 1
+        return year, q, year * 4 + (q - 1) // 3
+    except Exception:
+        return None
+
+
+def is_long_running_anime(infobox, start_date, archive_year):
+    """识别超长连载作品：用于人物出道时间/活跃跨度时排除，避免因长期连载原作的开播日期拉早人物出道。
+    规则：话数 >= 200，或实际播放跨度 >= 12 个季度（3 年），或标记连载中且开播已超过 3 年。"""
+    try:
+        fields = {}
+        for k, vals in _parse_infobox_entries(infobox):
+            kk = str(k).strip()
+            if kk not in fields:
+                fields[kk] = str(vals[0]).strip() if vals else ""
+        eps = fields.get('\u8bdd\u6570') or fields.get('\u96c6\u6570') or ""
+        end_raw = fields.get('\u64ad\u653e\u7ed3\u675f') or fields.get('\u653e\u9001\u7ed3\u675f') or ""
+        qinfo = subject_quarter_info(start_date)
+        if not qinfo:
+            return False
+        start_abs = qinfo[2]
+        m = re.match(r'^\s*(\d+)', eps)
+        episodes = int(m.group(1)) if m else None
+        if episodes is not None and episodes >= 200:
+            return True
+        m_end = re.search(r'(\d{4})\s*\u5e74\s*(\d{1,2})', end_raw)
+        if m_end:
+            try:
+                end_abs = int(m_end.group(1)) * 4 + (max(1, min(12, int(m_end.group(2)))) - 1) // 3
+                # 长篇连续剧：至少 100 话且播放跨度达到 12 个季度（3 年）
+                if episodes is not None and episodes >= 100 and end_abs - start_abs + 1 >= 12:
+                    return True
+            except (TypeError, ValueError):
+                pass
+        ongoing = any(ch in eps for ch in ('*', '?', '\uff1f'))
+        if ongoing and not m_end and archive_year and (start_abs // 4) <= int(archive_year) - 3:
+            return True
+        return False
+    except Exception:
+        return False
+
+
+def collect_min_score_count(item_abs, archive_abs):
+    """按归档日期所在季度划分：过往>=100、当前>=10、未来无要求。"""
+    if item_abs < archive_abs:
+        return PAST_MIN_SCORE_COUNT
+    if item_abs == archive_abs:
+        return CURRENT_MIN_SCORE_COUNT
+    return 0
+
+
+def history_score_valid(item_abs, archive_abs, score_count):
+    threshold = collect_min_score_count(item_abs, archive_abs)
+    if threshold > 0:
+        return score_count >= threshold
+    return score_count > 0
 
 def history_catalog_ids():
     """Current catalog works: union of the three ranking tables in local_data.
@@ -960,7 +1105,7 @@ def update_history_snapshot(snapshot_date, snapshot, source="local"):
     date_s = str(snapshot_date)
     snapshots[date_s] = snapshot
     meta = history.setdefault("meta", {})
-    meta[date_s] = {"source": source, "format": "sparse-v2"}
+    meta[date_s] = {"source": source, "format": "sparse-v3", "rule_version": HISTORY_RULE_VERSION}
     base_dates = history.get("archive_dates")
     if isinstance(base_dates, list) and base_dates:
         all_dates = [str(d) for d in base_dates] + [str(d) for d in snapshots.keys()]
@@ -1165,6 +1310,571 @@ def _load_cast_role_index():
         cached["by_pid"] = by_pid
         return by_pid
 
+# ---------- 人物详情页：数据概览 / 百分位 / 饼图 / 共事关系 ----------
+PERSON_METRIC_KEYS = ("debut", "activity", "works", "good", "avg", "dispute")
+# 人物页“统计”饼图只统计 meta_tags 中的类型/题材标签，排除地区、放送形态、原作来源、分级等非题材标签
+PERSON_NON_GENRE_META_TAGS = {
+    "日本", "中国", "欧美", "美国", "法国", "韩国", "香港", "台湾", "英国",
+    "俄罗斯", "苏联", "捷克", "德国", "加拿大", "澳大利亚", "泰国", "印度",
+    "TV", "OVA", "剧场版", "WEB", "短片", "短片集", "MV", "PV", "CM",
+    "动态漫画", "R18",
+    "原创", "漫画改", "小说改", "游戏改", "影视改", "动画改", "轻小说改",
+    "绘本改", "音乐改", "同人",
+}
+_PERSON_BENCH_CACHE = {"key": None, "data": None}
+_PERSON_BENCH_LOCK = threading.Lock()
+_PERSON_CACHE_LOCK = threading.Lock()
+_PERSON_DETAIL_CACHE = {"key": None, "items": {}}
+_PERSON_COLLAB_CACHE = {"key": None, "items": {}}
+
+
+def _person_cache_get(cache, pid, key):
+    with _PERSON_CACHE_LOCK:
+        if cache["key"] != key:
+            cache["key"] = key
+            cache["items"] = {}
+            return None
+        return cache["items"].get(pid)
+
+
+def _person_cache_set(cache, pid, key, value, limit=160):
+    with _PERSON_CACHE_LOCK:
+        if cache["key"] != key:
+            cache["key"] = key
+            cache["items"] = {}
+        items = cache["items"]
+        items[pid] = value
+        if len(items) > limit:
+            try:
+                items.pop(next(iter(items)))
+            except (StopIteration, KeyError):
+                pass
+
+
+def _person_benchmark_key():
+    parts = []
+    for path in (DATA_FILE, DETAIL_MAIN_FILE, DETAIL_EXTRA_FILE, PERSON_BENCH_FILE):
+        try:
+            st = os.stat(path)
+            parts.append((path, st.st_mtime_ns, st.st_size))
+        except OSError:
+            parts.append((path, None, None))
+    return tuple(parts)
+
+
+def _person_benchmark_meta(data=None):
+    data = data if isinstance(data, dict) else load_local_data_cached()
+    return {
+        "bench_version": PERSON_BENCH_VERSION,
+        "archive_date": str(data.get("archive_date") or ""),
+        "data_abs_quarter": data.get("data_abs_quarter"),
+        "detail_version": data.get("detail_version"),
+        "rec_scores_version": data.get("rec_scores_version"),
+    }
+
+
+def _load_saved_person_benchmark():
+    try:
+        with open(PERSON_BENCH_FILE, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    meta = _person_benchmark_meta()
+    for k, v in meta.items():
+        if payload.get(k) != v:
+            return None
+    if not isinstance(payload.get("groups"), dict):
+        return None
+    try:
+        payload["long_running_sids"] = set(str(x) for x in (payload.get("long_running_sids") or []))
+    except Exception:
+        return None
+    return payload
+
+
+def _save_person_benchmark(bench):
+    payload = dict(bench)
+    payload["long_running_sids"] = sorted(str(x) for x in (bench.get("long_running_sids") or []))
+    payload.update(_person_benchmark_meta())
+    _save_json_compact(PERSON_BENCH_FILE, payload)
+
+
+def _compute_person_benchmark():
+    data = load_local_data_cached()
+    extra = load_detail_extra_cached()
+    detail_main = load_detail_main_cached()
+    long_running_sids = {
+        str(sid) for sid, anime in (detail_main.get("anime") or {}).items()
+        if isinstance(anime, dict) and anime.get("is_long_running")
+    }
+    current_abs = data.get("data_abs_quarter")
+    try:
+        current_abs = int(current_abs)
+    except (TypeError, ValueError):
+        archive_date = str(data.get("archive_date") or "")
+        current_abs = quarter_abs_from_datetime(archive_datetime_from_name(archive_date))
+
+    score_map = {}
+    for key_name in ("rank", "rating", "collect"):
+        for group in data.get(key_name, []) or []:
+            if not isinstance(group, (list, tuple)) or len(group) < 2:
+                continue
+            for a in group[1] or []:
+                if not isinstance(a, dict):
+                    continue
+                sid = str(a.get("subject_id") or "")
+                if not sid or sid in score_map:
+                    continue
+                sc = a.get("score_exact")
+                if sc is None:
+                    sc = a.get("score_num")
+                try:
+                    sc = float(sc)
+                except (TypeError, ValueError):
+                    sc = None
+                score_map[sid] = sc if sc is not None and sc > 0 else None
+
+    career_subjects = extra.get("career_subjects") or {}
+    date_abs = {}
+    date_year = {}
+    for sid, meta in career_subjects.items():
+        if not isinstance(meta, (list, tuple)) or len(meta) < 2:
+            continue
+        qinfo = subject_quarter_info(meta[1])
+        if qinfo:
+            sid_s = str(sid)
+            date_abs[sid_s] = qinfo[2]
+            date_year[sid_s] = qinfo[0]
+
+    groups = {}
+    for group_name, career_key in (("staff", "career_staff"), ("cast", "career_va")):
+        career = extra.get(career_key) or {}
+        rows = []
+        for pid, arr in career.items():
+            if not isinstance(arr, (list, tuple)) or not arr:
+                continue
+            sids = set()
+            for entry in arr:
+                if isinstance(entry, (list, tuple)) and entry:
+                    sids.add(str(entry[0]))
+            if not sids:
+                continue
+            rows.append(_person_metrics(sids, date_abs, score_map, current_abs, long_running_sids))
+        works_sorted = sorted(m["works"] for m, _ in rows if m.get("works") is not None)
+        lists = {k: [] for k in PERSON_METRIC_KEYS}
+        for metrics, extra_info in rows:
+            works_pct = _person_percentile_tier(works_sorted, metrics.get("works"), lower_better=False)
+            rated = _person_rated_quality(metrics, works_pct)
+            for k in PERSON_METRIC_KEYS:
+                if k == "avg":
+                    v = rated.get("avg")
+                elif k == "dispute":
+                    v = rated.get("dispute")
+                else:
+                    v = metrics.get(k)
+                if v is not None:
+                    lists[k].append(v)
+        for k in lists:
+            lists[k].sort()
+        groups[group_name] = {"lists": lists, "persons": len(rows)}
+
+    return {
+        "current_abs": current_abs,
+        "score_map": score_map,
+        "date_abs": date_abs,
+        "date_year": date_year,
+        "long_running_sids": long_running_sids,
+        "groups": groups,
+    }
+
+
+def rebuild_person_benchmark_file():
+    """更新数据后重建 person_bench.json；清除文件缓存后按磁盘最新数据计算。"""
+    with _FILE_CACHE_LOCK:
+        _FILE_CACHE.clear()
+    bench = _compute_person_benchmark()
+    _save_person_benchmark(bench)
+    with _PERSON_BENCH_LOCK:
+        _PERSON_BENCH_CACHE["key"] = _person_benchmark_key()
+        _PERSON_BENCH_CACHE["data"] = bench
+    return bench
+
+
+def _person_metrics(sids, date_abs, score_map, current_abs, long_running_sids=None):
+    """按人物参与作品计算六项原始指标。
+    超长连载作品只从“出道时间/活跃季度跨度”的日期样本中排除，仍计入作品数量与评分统计。"""
+    works_count = len(sids)
+    abs_list = []
+    scores = []
+    lr = long_running_sids or set()
+    activity_works_count = 0
+    for sid in sids:
+        if sid not in lr:
+            activity_works_count += 1
+        absq = date_abs.get(sid)
+        if absq is not None and sid not in lr:
+            abs_list.append(absq)
+        sc = score_map.get(sid)
+        if sc is not None and sc > 0:
+            scores.append(sc)
+    earliest = min(abs_list) if abs_list else None
+    latest = max(abs_list) if abs_list else None
+    debut_quarters = max(0, current_abs - earliest) if earliest is not None else None
+    # 活跃季度数 = 最新作品季度与最老作品季度之间跨越的季度数（包含首尾季度）
+    active_quarters = (latest - earliest + 1) if (earliest is not None and latest is not None) else 0
+    # 活跃度分子同样排除超长连载作品；作品数量本身仍保留全部作品
+    activity = (activity_works_count / active_quarters) if active_quarters else None
+    good_count = sum(1 for s in scores if s >= 7.0)
+    avg = (sum(scores) / len(scores)) if scores else None
+    dispute = None
+    if scores and avg is not None:
+        dispute = (sum((s - avg) ** 2 for s in scores) / len(scores)) ** 0.5
+    metrics = {
+        "debut": debut_quarters,
+        "activity": activity,
+        "works": works_count,
+        "good": good_count,
+        "avg": avg,
+        "dispute": dispute,
+    }
+    extra = {
+        "earliest_abs": earliest,
+        "active_quarters": active_quarters,
+        "good_count": good_count,
+        "scored_count": len(scores),
+    }
+    return metrics, extra
+
+
+def _build_person_benchmark(force_recompute=False):
+    """为全部制作人员/角色声优分别建立六项指标分布（用于人物百分位）。
+    优先读取更新数据时预计算好的 person_bench.json，缺失或版本不匹配时才现场计算并回写。"""
+    key = _person_benchmark_key()
+    cached = _PERSON_BENCH_CACHE
+    if cached["key"] == key and cached["data"] is not None:
+        return cached["data"]
+    with _PERSON_BENCH_LOCK:
+        if cached["key"] == key and cached["data"] is not None:
+            return cached["data"]
+        bench = None
+        if not force_recompute:
+            bench = _load_saved_person_benchmark()
+        if bench is None:
+            bench = _compute_person_benchmark()
+            try:
+                _save_person_benchmark(bench)
+            except Exception:
+                pass
+        cached["key"] = _person_benchmark_key()
+        cached["data"] = bench
+        return bench
+
+
+def _person_rated_quality(metrics, works_pct):
+    """评级用（同时用于展示的单一百分位口径）：
+    平均分 ×（1 − 作品数量百分位/200）；作品分差 + 作品数量百分位/100。"""
+    out = {"avg": None, "dispute": None}
+    if works_pct is None:
+        return out
+    if metrics.get("avg") is not None:
+        factor = 1.0 - 0.5 * (float(works_pct) / 100.0)
+        out["avg"] = float(metrics["avg"]) * factor
+    if metrics.get("dispute") is not None:
+        # 作品数量百分位按百分比数值换算为小数（前 1% -> 0.01）后相加
+        out["dispute"] = float(metrics["dispute"]) + float(works_pct) / 100.0
+    return out
+
+
+def _person_percentile_tier(sorted_vals, value, lower_better=False):
+    if value is None or not sorted_vals:
+        return None
+    n = len(sorted_vals)
+    if lower_better:
+        k = bisect.bisect_left(sorted_vals, value)
+    else:
+        k = n - bisect.bisect_right(sorted_vals, value)
+    return min(100, max(1, (k * 100 + n - 1) // n))
+
+
+def get_person_detail_data(person_id, mode=""):
+    pid = str(person_id or "").strip()
+    if not pid:
+        return {"error": "人物 ID 为空"}
+    bench = _build_person_benchmark()
+    cache_key = _person_benchmark_key()
+    cached_detail = _person_cache_get(_PERSON_DETAIL_CACHE, pid, cache_key)
+    if cached_detail is not None:
+        return cached_detail
+    detail_main = load_detail_main_cached()
+    detail_extra = load_detail_extra_cached()
+    current_abs = bench["current_abs"]
+    date_abs = bench["date_abs"]
+    date_year = bench["date_year"]
+    score_map = bench["score_map"]
+    long_running_sids = bench.get("long_running_sids") or set()
+
+    staff_entries = []
+    for entry in (detail_extra.get("career_staff") or {}).get(pid, []) or []:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+            staff_entries.append((str(entry[0]), str(entry[1]).strip()))
+    va_entries = []
+    for entry in (detail_extra.get("career_va") or {}).get(pid, []) or []:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+            va_entries.append((str(entry[0]), str(entry[1]), entry[2] if len(entry) > 2 else None))
+    staff_sids = {sid for sid, _ in staff_entries}
+    va_sids = {sid for sid, _, _ in va_entries}
+    all_sids = staff_sids | va_sids
+    is_staff = bool(staff_sids)
+    is_va = bool(va_sids)
+    if not is_staff and not is_va:
+        return {"error": "未找到该人物的履历数据"}
+    kind = "both" if (is_staff and is_va) else ("staff" if is_staff else "cast")
+
+    # 同时具备制作与声优履历的人物只按作品数量较多的一类展示和计算百分位
+    if is_staff and is_va:
+        bench_group = "staff" if len(staff_sids) >= len(va_sids) else "cast"
+    elif is_staff:
+        bench_group = "staff"
+    else:
+        bench_group = "cast"
+
+    metrics, extra_info = _person_metrics(all_sids, date_abs, score_map, current_abs, long_running_sids)
+    group_info = bench["groups"][bench_group]
+    raw_works_pct = _person_percentile_tier(
+        group_info["lists"].get("works") or [], metrics.get("works"), lower_better=False
+    )
+    # 平均分/作品分差使用作品数量百分位调整后的数值，再在调整后的同类型池中排百分位；
+    # 概览展示的 metrics 仍保留原始值
+    adjusted_quality = _person_rated_quality(metrics, raw_works_pct)
+    percentiles = {}
+    for k in PERSON_METRIC_KEYS:
+        if k == "avg":
+            pct_value = adjusted_quality.get("avg")
+        elif k == "dispute":
+            pct_value = adjusted_quality.get("dispute")
+        else:
+            pct_value = metrics.get(k)
+        percentiles[k] = _person_percentile_tier(
+            group_info["lists"].get(k) or [],
+            pct_value,
+            lower_better=(k == "dispute"),
+        )
+    earliest = extra_info["earliest_abs"]
+    debut_label = ""
+    if earliest is not None:
+        # 出道年月取最早季度内作品的实际播出年月（如 1994年4月），不再显示 Q1/Q2
+        earliest_dates = []
+        for sid in all_sids:
+            if sid in long_running_sids:
+                continue
+            if date_abs.get(sid) == earliest:
+                meta = (detail_extra.get("career_subjects") or {}).get(sid)
+                if isinstance(meta, (list, tuple)) and len(meta) >= 2 and meta[1]:
+                    earliest_dates.append(str(meta[1]))
+        if earliest_dates:
+            first_date = min(earliest_dates)
+            try:
+                ymd = first_date.split("-")
+                dy = int(ymd[0])
+                dm = int(ymd[1]) if len(ymd) >= 2 else 1
+                if dm <= 0:
+                    dm = 1
+                debut_label = f"{dy}年{dm}月"
+            except (ValueError, TypeError, IndexError):
+                debut_label = ""
+        if not debut_label:
+            debut_label = f"{earliest // 4}年{(earliest % 4) * 3 + 1}月"
+    debut_q = metrics.get("debut")
+    debut_years = (debut_q // 4) if debut_q is not None else None
+    debut_rem_quarters = (debut_q % 4) if debut_q is not None else None
+
+    # 按年份统计参与作品数量（补齐活跃区间内没有作品的年份；折线图同样排除超长连载作品）
+    year_counts = Counter()
+    for sid in all_sids:
+        if sid in long_running_sids:
+            continue
+        y = date_year.get(sid)
+        if y is not None:
+            year_counts[int(y)] += 1
+    yearly = []
+    peak = None
+    if year_counts:
+        y_min, y_max = min(year_counts), max(year_counts)
+        yearly = [{"year": y, "count": int(year_counts.get(y, 0))} for y in range(y_min, y_max + 1)]
+        peak_item = max(yearly, key=lambda x: (x["count"], -x["year"]))
+        peak = {"year": peak_item["year"], "count": peak_item["count"]}
+
+    anime_map = detail_main.get("anime") or {}
+    persons_map = detail_main.get("persons") or {}
+
+    # 参与作品标签分布：只统计 meta_tags 中的类型/题材标签（地区/形态/原作来源等不计入）
+    tag_counts = Counter()
+    for sid in all_sids:
+        anime = anime_map.get(sid)
+        if not isinstance(anime, dict):
+            continue
+        names = []
+        for x in (anime.get("meta_tags") or []):
+            name = str(x).strip()
+            if name and name not in PERSON_NON_GENRE_META_TAGS:
+                names.append(name)
+        for name in dict.fromkeys(names):
+            tag_counts[name] += 1
+    tags = [{"label": k, "count": int(v)} for k, v in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    # 制作职位分布（制作人员）/ 配音角色类型分布（声优）
+    pos_counts = Counter()
+    for _, pos in staff_entries:
+        if pos:
+            pos_counts[pos] += 1
+    positions = [{"label": k, "count": int(v)} for k, v in sorted(pos_counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    role_counts = Counter()
+    for _, _, role_type in va_entries:
+        try:
+            rt = int(role_type)
+        except (TypeError, ValueError):
+            rt = 0
+        label = {1: "主角", 2: "配角", 3: "客串"}.get(rt, "其他")
+        role_counts[label] += 1
+    role_order = ("主角", "配角", "客串", "其他")
+    roles = [{"label": lbl, "count": int(role_counts[lbl])} for lbl in role_order if role_counts.get(lbl)]
+
+    name = str(persons_map.get(pid) or "").strip()
+    group_info = bench["groups"][bench_group]
+    result = {
+        "success": True,
+        "pid": pid,
+        "name": name,
+        "kind": kind,
+        "is_staff": is_staff,
+        "is_va": is_va,
+        "staff_works": len(staff_sids),
+        "va_works": len(va_sids),
+        "works_count": len(all_sids),
+        "scored_count": extra_info["scored_count"],
+        "good_count": extra_info["good_count"],
+        "active_quarters": extra_info["active_quarters"],
+        "current_abs": current_abs,
+        "debut_label": debut_label,
+        "debut_years": debut_years,
+        "debut_quarters": debut_rem_quarters,
+        "metrics": metrics,
+        "adjusted_metrics": adjusted_quality,
+        "percentiles": percentiles,
+        "benchmark_group": bench_group,
+        "benchmark_persons": group_info.get("persons", 0),
+        "benchmark_size": len(group_info["lists"].get("works") or []),
+        "yearly": yearly,
+        "peak": peak,
+        "tags": tags,
+        "positions": positions,
+        "roles": roles,
+    }
+    _person_cache_set(_PERSON_DETAIL_CACHE, pid, cache_key, result)
+    return result
+
+
+def get_person_collaborators_data(person_id):
+    """按需计算人物共事关系（概览接口不再顺带计算，避免高作品数人物首次打开卡顿）。"""
+    pid = str(person_id or "").strip()
+    if not pid:
+        return {"error": "人物 ID 为空"}
+    cache_key = _person_benchmark_key()
+    cached = _person_cache_get(_PERSON_COLLAB_CACHE, pid, cache_key)
+    if cached is not None:
+        return cached
+    detail_main = load_detail_main_cached()
+    detail_extra = load_detail_extra_cached()
+    anime_map = detail_main.get("anime") or {}
+    persons_map = detail_main.get("persons") or {}
+    staff_sids = set()
+    for entry in (detail_extra.get("career_staff") or {}).get(pid, []) or []:
+        if isinstance(entry, (list, tuple)) and entry:
+            staff_sids.add(str(entry[0]))
+    va_sids = set()
+    for entry in (detail_extra.get("career_va") or {}).get(pid, []) or []:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+            va_sids.add(str(entry[0]))
+    all_sids = staff_sids | va_sids
+    if not all_sids:
+        result = {"success": True, "pid": pid, "collaborators": [], "collaborators_staff": [], "collaborators_cast": [], "collaborators_total": 0, "collaborators_staff_total": 0, "collaborators_cast_total": 0}
+        _person_cache_set(_PERSON_COLLAB_CACHE, pid, cache_key, result, limit=120)
+        return result
+
+    collab = {}
+    for sid in all_sids:
+        anime = anime_map.get(sid)
+        if not isinstance(anime, dict):
+            continue
+        staff_pids = set()
+        for s in anime.get("staff") or []:
+            if isinstance(s, (list, tuple)) and s:
+                q = str(s[0])
+                if q and q != pid:
+                    staff_pids.add(q)
+        va_pids = set()
+        for c in anime.get("characters") or []:
+            if not isinstance(c, (list, tuple)) or len(c) < 2:
+                continue
+            vas = c[1] if isinstance(c[1], (list, tuple)) else [c[1]]
+            for v in vas:
+                if v is None:
+                    continue
+                q = str(v)
+                if q and q != pid:
+                    va_pids.add(q)
+        for q in staff_pids:
+            rec = collab.get(q)
+            if rec is None:
+                rec = collab[q] = [set(), set(), set()]
+            rec[0].add(sid)
+            rec[1].add(sid)
+        for q in va_pids:
+            rec = collab.get(q)
+            if rec is None:
+                rec = collab[q] = [set(), set(), set()]
+            rec[0].add(sid)
+            rec[2].add(sid)
+    collaborators = []
+    for q, rec in collab.items():
+        name = str(persons_map.get(q) or "").strip()
+        if not name or name in ("未知", "未知角色"):
+            continue
+        collaborators.append({
+            "pid": q,
+            "name": name,
+            "all": len(rec[0]),
+            "staff": len(rec[1]),
+            "cast": len(rec[2]),
+        })
+    collaborators.sort(key=lambda x: (-x["all"], -x["staff"], -x["cast"], x["name"], x["pid"]))
+    collab_total = len(collaborators)
+    collab_limit = 100
+    collaborators_all = collaborators[:collab_limit]
+    staff_all = sorted(
+        [x for x in collaborators if x["staff"] > 0],
+        key=lambda x: (-x["staff"], -x["all"], -x["cast"], x["name"], x["pid"]),
+    )
+    cast_all = sorted(
+        [x for x in collaborators if x["cast"] > 0],
+        key=lambda x: (-x["cast"], -x["all"], -x["staff"], x["name"], x["pid"]),
+    )
+    result = {
+        "success": True,
+        "pid": pid,
+        "collaborators": collaborators_all,
+        "collaborators_staff": staff_all[:collab_limit],
+        "collaborators_cast": cast_all[:collab_limit],
+        "collaborators_total": collab_total,
+        "collaborators_staff_total": len(staff_all),
+        "collaborators_cast_total": len(cast_all),
+    }
+    _person_cache_set(_PERSON_COLLAB_CACHE, pid, cache_key, result, limit=120)
+    return result
+
+
 def _role_values(val):
     if val is None:
         return []
@@ -1229,7 +1939,7 @@ def search_staff_va_entries(query, mode="both", limit=10, pid=None, facet=None):
         facet_key = CAST_ROLE_LABEL_TO_KEY.get(facet_raw, _norm_cast_role(facet_raw))
     else:
         facet_key = ""
-    empty = {"success": True, "query": raw, "mode": mode, "facet": facet_key, "subject_ids": [], "persons": [], "subject_roles": {}}
+    empty = {"success": True, "query": raw, "mode": mode, "facet": facet_key, "subject_ids": [], "persons": [], "subject_roles": {}, "match_count": 0, "work_count": 0}
     if not raw and not pid_filter:
         return empty
     tokens = [t for t in raw.lower().split() if t] if raw else []
@@ -1349,7 +2059,7 @@ def search_staff_va_entries(query, mode="both", limit=10, pid=None, facet=None):
             "sids": list(sids),
             "facets": facets,
         })
-    return {"success": True, "query": raw, "mode": mode, "facet": facet_key, "subject_ids": sorted(union), "persons": person_hits, "subject_roles": subject_roles}
+    return {"success": True, "query": raw, "mode": mode, "facet": facet_key, "subject_ids": sorted(union), "persons": person_hits, "subject_roles": subject_roles, "match_count": len(matched), "work_count": len(union)}
 
 def load_user_watched():
     try:
@@ -1400,7 +2110,7 @@ def safe_request(url, timeout=(5, 10), session=None, headers=None):
 
 # ==================== 推荐分与段位（统一全量池，数据更新时计算并落地） ====================
 
-REC_SCORES_VERSION = 15
+REC_SCORES_VERSION = 16
 
 def _is_special_anime(a):
     return bool(a.get('is_compilation') or a.get('is_short_mv') or a.get('is_cn')
@@ -1433,19 +2143,16 @@ def _percentile_score(k, total):
 #   评分/热度/标准差百分位即 pct_score/pct_pop/pct_std(基于常规池段位)，直接作为最终推荐分(不再做 min/max 重映射)；
 #   缺任一所需段位(评分/热度/标准差)者不写推荐度；
 # 三榜各自保存副本，逐条写齐后与榜单一并入库
-def fill_rec_scores(data):
-    now = datetime.now()
-    current_abs = now.year * 4 + ((now.month - 1) // 3)
+def fill_rec_scores(data, archive_abs=None):
+    if archive_abs is None:
+        archive_abs = quarter_abs_from_datetime(datetime.now())
+    current_abs = archive_abs
     subjects = {}
     for key in ('rank', 'rating', 'collect'):
         for group in data.get(key, []):
-            gq = group[0][1]
-            try:
-                gq_num = int(str(gq).replace('月', ''))
-            except ValueError:
-                gq_num = None
+            group_abs = quarter_abs_from_group(group[0])
             # 未来两个季度的未播出作品不进入推荐分/百分位池(不占用分母、不影响现有作品段位)
-            if gq_num is not None and group[0][0] * 4 + (gq_num - 1) // 3 > current_abs:
+            if group_abs is not None and group_abs > current_abs:
                 continue
             for a in group[1]:
                 subjects.setdefault(str(a['subject_id']), a)
@@ -1465,7 +2172,7 @@ def fill_rec_scores(data):
         k_map = {}
         tier_map = {}
         for sid, a in subjects.items():
-            v = value_map[sid] if value_map is not None else a.get(metric)
+            v = value_map.get(sid) if value_map is not None else a.get(metric)
             valid = v is not None and v != invalid and (v > 0 if positive else v >= 0)
             if valid:
                 if composite:
@@ -1497,7 +2204,7 @@ def fill_rec_scores(data):
         rec_map[sid] = round(6 * (1 - t_score / 100.0) + 3 * (1 - t_pop / 100.0) + (1 - t_std / 100.0), 2)
     # 推荐分档位：以已算好的推荐分为准(越大越前)，同值按总排名打破并列(有效值放宽为 >= 0)
     rec_vals = sorted((-(rec_map[sid]), a.get('overall_rank') or 999999)
-                      for sid, a in subjects.items() if not _is_special_anime(a))
+                      for sid, a in subjects.items() if sid in rec_map and not _is_special_anime(a))
     rec_k, rec_t = dimension('rec_score', rec_vals, True, -1, positive=False, value_map=rec_map)
     for key in ('rank', 'rating', 'collect'):
         for group in data.get(key, []):
@@ -1576,13 +2283,16 @@ def update_local_data():
         zip_path = os.path.join(ARCHIVE_DIR, zip_filename)
 
         local_data = load_local_data()
-        now = datetime.now()
-        current_abs_now = now.year * 4 + (now.month - 1) // 3
+        archive_dt = archive_datetime_from_name(zip_filename)
+        date_key = history_date_from_name(zip_filename) or archive_dt.strftime("%Y-%m-%d")
+        archive_year = archive_dt.year
+        archive_abs = quarter_abs_from_datetime(archive_dt)
         if (state.get('archive_version') == zip_filename and has_detail_data()
                 and local_data.get('rec_scores_version') == REC_SCORES_VERSION
-                and local_data.get('data_abs_quarter') == current_abs_now):
-            date_key = history_date_from_name(zip_filename) or now.strftime("%Y-%m-%d")
-            update_history_snapshot(date_key, history_snapshot_from_local(local_data))
+                and local_data.get('data_rule_version') == DATA_RULE_VERSION
+                and local_data.get('detail_version') == DETAIL_SCHEMA_VERSION
+                and local_data.get('data_abs_quarter') == archive_abs):
+            update_history_snapshot(date_key, history_snapshot_from_local(local_data, archive_abs))
             state['archive_date'] = date_key.replace('-', '')
             state['history_progress'] = history_progress()
             state['progress'] = "已是最新版本 100%"
@@ -1629,11 +2339,9 @@ def update_local_data():
         anime_data = defaultdict(list)
         bucket_data = defaultdict(list)
         detail_anime = {}
-        now = datetime.now()
-        current_year = now.year
-        current_month = now.month
-        current_quarter_start = ((current_month - 1) // 3) * 3 + 1
-        current_abs = current_year * 4 + (current_quarter_start - 1) // 3
+        # 季度划分一律以归档日期所在季度为准：过往>=100、当前>=10、未来无要求
+        current_abs = archive_abs
+        current_year = archive_year
 
         subject_size = os.path.getsize(subject_path)
         last_report = 0.0
@@ -1665,36 +2373,18 @@ def update_local_data():
                         "date": date_str
                     }
                     
-                    parts = date_str.split('-')
-                    year = int(parts[0])
-                    if year > current_year + 1: continue
-                    month = 1
-                    day = 1
-                    if len(parts) >= 2:
-                        try:
-                            month = int(parts[1])
-                            if month == 0: month = 1
-                        except Exception: pass
-                    if len(parts) >= 3:
-                        try:
-                            day = int(parts[2])
-                        except Exception: pass
-                    item_quarter_start = ((month - 1) // 3) * 3 + 1
-                    # 季度末最后十天(3月22-31/6月21-30/9月21-30/12月22-31)开播的动画归入下个季度，12月跨年则年份+1
-                    if month in (3, 6, 9, 12):
-                        month_end_day = (31, 30, 30, 31)[month // 3 - 1]
-                        if day >= month_end_day - 9:
-                            item_quarter_start += 3
-                            if item_quarter_start > 10:
-                                item_quarter_start = 1
-                                year += 1
+                    qinfo = subject_quarter_info(date_str)
+                    if not qinfo:
+                        continue
+                    year, item_quarter_start, item_abs = qinfo
+                    if year > archive_year + 1: continue
                     # 允许收录到未来两个季度(当前季度之后两个)，更远的整季未公布数据丢弃
-                    item_abs = year * 4 + (item_quarter_start - 1) // 3
                     if item_abs > current_abs + 2: continue
                     score_details = item.get('score_details') or {}
-                    score_cnt = sum(score_details.values())  # 评分人数(评分数)
-                    # 往年作品需评分人数 >=100 才收录(当年作品不受限)，噪声过滤保证榜单质量
-                    if year < current_year and score_cnt < 100: continue
+                    score_cnt = sum(v for v in score_details.values() if isinstance(v, (int, float)))  # 评分人数(评分数)
+                    # 按归档日期所在季度判断：过往>=100、当前>=10、未来无要求
+                    min_score_count = collect_min_score_count(item_abs, current_abs)
+                    if score_cnt < min_score_count: continue
                     # 精确评分与标准差：评分分布(1~10 分档)的加权平均/加权总体标准差；
                     # 归档 score 仅 1 位小数，精确平均分可给出两位小数；标准差保留两位小数
                     score_exact = None
@@ -1718,6 +2408,8 @@ def update_local_data():
                         collect_count = score_cnt
 
                     tags_normalized = normalize_tags(item.get('tags'))
+                    meta_tags_normalized = normalize_meta_tags(item.get('meta_tags'))
+                    long_running_flag = is_long_running_anime(item.get('infobox'), date_str, archive_year)
                     anime_obj = {
                         "subject_id": item['id'],
                         "title": title,
@@ -1739,7 +2431,9 @@ def update_local_data():
                         "pop_count": collect_count,
                         "score": score_num,
                         "summary": item.get('summary') or '',
+                        "meta_tags": meta_tags_normalized,
                         "tags": tags_normalized,
+                        "is_long_running": long_running_flag,
                     }
                     # 2000 年及以后按季度归组；1970-1999 按"近细远粗"分段聚合(更早的不入榜)
                     if year >= 2000:
@@ -1755,8 +2449,11 @@ def update_local_data():
                 except Exception: continue
 
         final_data = { "rank": [], "rating": [], "collect": [], "broadcast": [], "plan": [] }
-        # 记录构建时的绝对季度：跨季后点更新即使归档同版也会强制重建，避免占位行被当成正式数据
+        # 记录归档日期所在绝对季度（不是运行当天）：前端未来分组与百分位池均以此为准
         final_data['data_abs_quarter'] = current_abs
+        final_data['data_rule_version'] = DATA_RULE_VERSION
+        final_data['detail_version'] = DETAIL_SCHEMA_VERSION
+        final_data['archive_date'] = archive_dt.strftime('%Y-%m-%d')
         old_data = load_local_data()
         final_data["broadcast"] = old_data.get("broadcast", [])
         final_data["plan"] = old_data.get("plan", [])
@@ -1808,26 +2505,25 @@ def update_local_data():
             year, quarter = key
             animes = anime_data[key]
             group_abs = year * 4 + (int(quarter.replace('月', '')) - 1) // 3
-            # 未来两个季度：未播出作品尚无总排名/评分数，三榜统一按收藏数占位排序
+            # 未来两个季度：未播出作品尚无总排名/评分数，三榜统一按收藏数排序；不按前 60 截断
             is_future = group_abs > current_abs
             if is_future:
                 rank_list = collect_list = rating_list = sorted(
-                    animes, key=lambda x: (x['pop_count'], -x['overall_rank']), reverse=True)[:60]
+                    animes, key=lambda x: (x['pop_count'], -x['overall_rank']), reverse=True)
             else:
-                # 过往季度(含本年度已过去的季度)三榜统一要求评分人数≥100；当前季度起不设门槛(新番评分人数普遍不足)
-                past = group_abs < current_abs
-                rank_list = sorted([a for a in animes if a['overall_rank'] < 999999 and (not past or a['score_cnt'] >= 100)],
-                                   key=lambda x: x['overall_rank'])[:60]
-                rating_list = sorted([a for a in animes if not past or a['score_cnt'] >= 100],
-                                     key=lambda x: (x['score_exact'] if x.get('score_exact') is not None else x['score_num'], -x['overall_rank']), reverse=True)[:60]
-                collect_list = sorted([a for a in animes if not past or a['score_cnt'] >= 100],
-                                      key=lambda x: (x['pop_count'], -x['overall_rank']), reverse=True)[:60]
+                # 过往/当前季度已按归档日期所在季度在条目级过滤(过往>=100、当前>=10)，不再限制每榜前 60
+                rank_list = sorted([a for a in animes if a['overall_rank'] < 999999],
+                                   key=lambda x: x['overall_rank'])
+                rating_list = sorted(animes,
+                                     key=lambda x: (x['score_exact'] if x.get('score_exact') is not None else x['score_num'], -x['overall_rank']), reverse=True)
+                collect_list = sorted(animes,
+                                      key=lambda x: (x['pop_count'], -x['overall_rank']), reverse=True)
             if rank_list: final_data["rank"].append([[year, quarter], rank_list])
             if rating_list: final_data["rating"].append([[year, quarter], rating_list])
             if collect_list: final_data["collect"].append([[year, quarter], collect_list])
 
         # 2000 年以前按"近细远粗"分段(10/8/6/4/2 年)聚合成行，追加在三张榜单末尾：
-        # 行键为 [起始年, "YYYY-YYYY"]，段内按三榜各自口径各取前 60，前端从起始年<2000 识别为聚合行
+        # 行键为 [起始年, "YYYY-YYYY"]，段内按三榜各自口径排序，不再限制前 60；前端从起始年<2000 识别为聚合行
         for bidx, start_year, end_year in (
                 (4, 1998, 1999), (3, 1994, 1997), (2, 1988, 1993),
                 (1, 1980, 1987), (0, 1970, 1979)):
@@ -1835,16 +2531,16 @@ def update_local_data():
             if not animes:
                 continue
             era_label = f"{start_year}-{end_year}"
-            rank_list = sorted([a for a in animes if a['overall_rank'] < 999999], key=lambda x: x['overall_rank'])[:60]
+            rank_list = sorted([a for a in animes if a['overall_rank'] < 999999], key=lambda x: x['overall_rank'])
             rating_list = sorted([a for a in animes if a['score_cnt'] >= 100],
-                                 key=lambda x: (x['score_exact'] if x.get('score_exact') is not None else x['score_num'], -x['overall_rank']), reverse=True)[:60]
-            collect_list = sorted(animes, key=lambda x: (x['pop_count'], -x['overall_rank']), reverse=True)[:60]
+                                 key=lambda x: (x['score_exact'] if x.get('score_exact') is not None else x['score_num'], -x['overall_rank']), reverse=True)
+            collect_list = sorted(animes, key=lambda x: (x['pop_count'], -x['overall_rank']), reverse=True)
             if rank_list: final_data["rank"].append([[start_year, era_label], rank_list])
             if rating_list: final_data["rating"].append([[start_year, era_label], rating_list])
             if collect_list: final_data["collect"].append([[start_year, era_label], collect_list])
 
-        # 推荐分/段位基于三榜去重的完整池计算并落地(含 2000 年前聚合行的作品)
-        fill_rec_scores(final_data)
+        # 推荐分/段位基于三榜去重的完整池计算并落地(含 2000 年前聚合行的作品)；季度基准为归档季度
+        fill_rec_scores(final_data, archive_abs)
 
         table_ids = set()
         for key in ('rank', 'rating', 'collect'):
@@ -2043,6 +2739,7 @@ def update_local_data():
                 "rank": d.get('rank'),
                 "score": d.get('score'),
                 "pop_count": d.get('pop_count'),
+                "meta_tags": d.get('meta_tags', []),
                 "tags": d.get('tags', [])
             }
         final_data['anime_brief'] = anime_brief
@@ -2057,12 +2754,16 @@ def update_local_data():
         state['progress'] = "保存数据 96%"
         write_state(state)
         save_local_data({k: v for k, v in final_data.items() if k != 'detail'})
-        state['progress'] = "保存数据 98%"
+        state['progress'] = "预计算人物基准 99%"
         write_state(state)
+        try:
+            rebuild_person_benchmark_file()
+        except Exception as e:
+            print(f"人物百分位基准预计算失败: {e}")
 
         state['archive_version'] = zip_filename
         date_key = history_date_from_name(zip_filename) or datetime.now().strftime("%Y-%m-%d")
-        update_history_snapshot(date_key, history_snapshot_from_local(final_data))
+        update_history_snapshot(date_key, history_snapshot_from_local(final_data, archive_abs))
         state['archive_date'] = date_key.replace('-', '')
         state['history_progress'] = history_progress()
 
@@ -2083,9 +2784,10 @@ def update_local_data():
         write_state(state)
         raise
 
-def _history_snapshot_from_archive(zip_path, catalog_ids):
-    """Parse subject.jsonlines inside an archive dump and keep only the current
-    catalog works (sparse snapshot)."""
+def _history_snapshot_from_archive(zip_path, catalog_ids, archive_abs):
+    """Parse subject.jsonlines inside an archive dump and keep the current catalog
+    works (sparse snapshot). Inclusion and score validity follow the rule relative
+    to this archive's own week: past>=100, current>=10, future unrestricted."""
     catalog_ints = {int(s) for s in catalog_ids if str(s).isdigit()}
     snapshot = {}
     with zipfile.ZipFile(zip_path, "r") as archive:
@@ -2111,16 +2813,26 @@ def _history_snapshot_from_archive(zip_path, catalog_ids):
                     sid = str(item.get("id") or "")
                     if not sid or sid not in catalog_ids:
                         continue
+                    qinfo = subject_quarter_info(item.get("date"))
+                    if not qinfo:
+                        continue
+                    _, _, item_abs = qinfo
+                    if item_abs > archive_abs + 2:
+                        continue
                     score = item.get("score") or 0
                     details = item.get("score_details") or {}
                     count = sum(v for v in details.values() if isinstance(v, (int, float)))
+                    min_count = collect_min_score_count(item_abs, archive_abs)
+                    if count < min_count:
+                        continue
                     if count:
                         score = round(sum(float(k) * v for k, v in details.items()) / count, 2)
                     favorite = item.get("favorite")
                     if isinstance(favorite, dict):
                         favorite = sum(v for v in favorite.values() if isinstance(v, (int, float)))
+                    valid_score = bool(score) and history_score_valid(item_abs, archive_abs, count)
                     snapshot[sid] = {
-                        "score": round(float(score), 2) if score and count >= 100 else None,
+                        "score": round(float(score), 2) if valid_score else None,
                         "score_count": int(count),
                         "collect": int(favorite or 0)
                     }
@@ -2153,15 +2865,18 @@ def build_history_data():
         raise Exception("当前本地榜单数据为空，无法构建历史快照")
     target_dates = [d for d, _, _ in assets]
 
-    # Drop snapshots outside the newest 13 archive dates; convert existing
-    # snapshots for the target dates to the sparse format.
+    # Drop snapshots outside the newest 13 archive dates; only reuse snapshots
+    # built with the current rule version (old sparse-v2 snapshots are stale).
     snapshots = {}
     meta = {}
     for date_key, filename, asset in assets:
         existing = raw_snapshots.get(date_key)
-        if isinstance(existing, dict) and existing:
+        existing_meta = raw_meta.get(date_key) or {}
+        if (isinstance(existing, dict) and existing
+                and existing_meta.get("format") == "sparse-v3"
+                and existing_meta.get("rule_version") == HISTORY_RULE_VERSION):
             snapshots[date_key] = _sparse_history_snapshot(existing, catalog_ids)
-            meta[date_key] = {"source": "archive", "format": "sparse-v2", "archive": filename}
+            meta[date_key] = {"source": "archive", "format": "sparse-v3", "rule_version": HISTORY_RULE_VERSION, "archive": filename}
     history["snapshots"] = snapshots
     history["meta"] = meta
     history["archive_dates"] = target_dates
@@ -2185,8 +2900,9 @@ def build_history_data():
             state["progress"] = f"构建历史 {history_progress_from_count(len(snapshots))}%"
             write_state(state)
             download_archive_zip(asset["browser_download_url"], zip_path, asset.get("size", 0))
-            snapshots[date_key] = _history_snapshot_from_archive(zip_path, catalog_ids)
-            meta[date_key] = {"source": "archive", "format": "sparse-v2", "archive": filename}
+            archive_abs = quarter_abs_from_datetime(archive_datetime_from_name(filename))
+            snapshots[date_key] = _history_snapshot_from_archive(zip_path, catalog_ids, archive_abs)
+            meta[date_key] = {"source": "archive", "format": "sparse-v3", "rule_version": HISTORY_RULE_VERSION, "archive": filename}
             history["snapshots"] = snapshots
             history["meta"] = meta
             history["archive_dates"] = target_dates
@@ -2211,7 +2927,7 @@ def build_history_data():
 
     # Final strict pass: exactly the newest 13 archive dates, sparse only.
     final_snapshots = {d: _sparse_history_snapshot(snapshots.get(d), catalog_ids) for d in target_dates}
-    final_meta = {d: meta.get(d, {"source": "archive", "format": "sparse-v2"}) for d in target_dates}
+    final_meta = {d: meta.get(d, {"source": "archive", "format": "sparse-v3", "rule_version": HISTORY_RULE_VERSION}) for d in target_dates}
     history["snapshots"] = final_snapshots
     history["meta"] = final_meta
     history["archive_dates"] = target_dates
@@ -3172,6 +3888,29 @@ class Api:
         except Exception as e:
             return {"error": str(e)}
 
+    # 人物详情页：概览统计/百分位/图表（不含共事关系，履历/关系均按需获取）
+    def get_person_detail(self, person_id, mode=""):
+        try:
+            return get_person_detail_data(person_id, mode)
+        except Exception as e:
+            return {"error": str(e)}
+
+    def get_person_collaborators(self, person_id):
+        try:
+            return get_person_collaborators_data(person_id)
+        except Exception as e:
+            return {"error": str(e)}
+
+    def preload_person_data(self):
+        try:
+            load_local_data_cached()
+            _build_person_benchmark()
+            load_detail_main_cached()
+            load_detail_extra_cached()
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     # 按需拉取单个制作人员/声优的履历(staff+va 一起返回)，来自 detail_extra
     def get_person_careers(self, person_id):
         try:
@@ -3270,14 +4009,16 @@ class Api:
             history = load_history_data()
             sid = str(subject_id)
             points = {}
+            meta = history.get("meta") or {}
             for date, snapshots in history.get("snapshots", {}).items():
                 item = snapshots.get(sid)
                 if not item:
                     continue
-                # 兼容旧历史文件：评分人数不足 100 的历史评分不参与绘图
-                if int(item.get("score_count") or 0) < 100:
-                    item = dict(item)
-                    item["score"] = None
+                # 旧规则历史文件兼容：新规则快照已在生成时按归档日期判定收录与评分有效性
+                if (meta.get(date) or {}).get("rule_version") != HISTORY_RULE_VERSION:
+                    if int(item.get("score_count") or 0) < 100:
+                        item = dict(item)
+                        item["score"] = None
                 points[date] = item
             return {"subject_id": sid, "points": points}
         except Exception as e:
@@ -3645,7 +4386,7 @@ if __name__ == '__main__':
     # 窗口底色、页面底色与启动遮罩三者使用同一个纯色，窗口出现后只发生一次揭幕淡入
     _bg_color = '#070a15' if _theme == 'dark' else '#e9eefb'
     window = webview.create_window(
-        title='AnimeList_v4.7',
+        title='AnimeList_v4.8',
         url=page_url,
         js_api=api,
         width=1920,
